@@ -1,0 +1,598 @@
+/* ============================================================
+   Angelox · app shell (screens, library, game flow)
+   ============================================================ */
+(function (w) {
+  'use strict';
+  var A = w.AX;
+
+  A.BUILTIN = (w.ANGELOX_BUILTIN || []).slice();
+
+  var UI = {
+    screen: null,
+    game: null,
+    editor: null,
+    song: null,
+    diff: 'normal',
+    lastGame: null,
+    aurora: null
+  };
+
+  /* ---------------- screen router ---------------- */
+  function show(id) {
+    var target = A.$('#screen-' + id);
+    if (!target) return;
+    A.$$('.screen').forEach(function (s) {
+      if (s === target) return;
+      if (s.classList.contains('is-active')) {
+        s.classList.add('is-leaving');
+        s.classList.remove('is-active');
+        setTimeout(function () { s.classList.remove('is-leaving'); }, 380);
+      }
+    });
+    target.classList.add('is-active');
+    if (UI.screen && UI.screen !== id) {
+      if (id === 'select') renderSongs();
+      if (id === 'charts') renderMyCharts();
+    }
+    UI.screen = id;
+  }
+
+  /* ---------------- home stats ---------------- */
+  function refreshHomeStats() {
+    var charts = A.getCharts();
+    var best = 0;
+    A.BUILTIN.forEach(function (s) { best = Math.max(best, A.bestScore(s.id)); });
+    charts.forEach(function (c) { best = Math.max(best, A.bestScore(c.id)); });
+    A.$('#foot-songs').textContent = A.BUILTIN.length;
+    A.$('#foot-score').textContent = best ? A.padScore(best) : 0;
+    A.$('#foot-charts').textContent = charts.length;
+  }
+
+  /* ---------------- song select ---------------- */
+  function songCard(song) {
+    var card = document.createElement('div');
+    card.className = 'song-card';
+    card.dataset.id = song.id;
+    var best = A.bestScore(song.id);
+    card.innerHTML =
+      '<img src="' + (song.cover || '') + '" alt="">' +
+      '<div class="card-fade"></div>' +
+      '<div class="card-text"><strong>' + esc(song.title) + '</strong><span>' + esc(song.artist || '') + '</span></div>' +
+      (best ? '<div class="card-best">' + A.padScore(best) + '</div>' : '');
+    card.addEventListener('click', function () { selectSong(song); });
+    return card;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c];
+    });
+  }
+
+  function renderSongs() {
+    var list = A.$('#song-list');
+    list.innerHTML = '';
+    A.BUILTIN.forEach(function (song) { list.appendChild(songCard(song)); });
+    A.$('#select-sub').textContent = A.BUILTIN.length + ' tracks · 2 keys · ' + A.getCharts().length + ' custom';
+    if (!UI.song) selectSong(A.BUILTIN[0]);
+    else {
+      var card = A.$('.song-card[data-id="' + UI.song.id + '"]');
+      if (card) card.classList.add('is-on');
+      renderDetail();
+    }
+  }
+
+  function selectSong(song) {
+    UI.song = song;
+    A.$$('.song-card').forEach(function (c) {
+      c.classList.toggle('is-on', c.dataset.id === song.id);
+    });
+    // keep difficulty if available
+    if (!song.charts[UI.diff]) UI.diff = Object.keys(song.charts)[0];
+    renderDetail();
+  }
+
+  function renderDetail() {
+    var s = UI.song;
+    if (!s) return;
+    A.$('#detail-title').textContent = s.title;
+    A.$('#detail-artist').textContent = s.artist || '';
+    A.$('#detail-bpm').textContent = s.bpm ? (Math.round(s.bpm) + '') : '—';
+    A.$('#detail-dur').textContent = A.fmtTime(s.duration);
+    var notes = s.charts[UI.diff] ? s.charts[UI.diff].notes.length : (s.noteCount ? s.noteCount[UI.diff] : 0);
+    A.$('#detail-notes').textContent = notes;
+
+    var row = A.$('#diff-row');
+    row.innerHTML = '';
+    ['easy', 'normal', 'hard'].forEach(function (d) {
+      if (!s.charts[d]) return;
+      var b = document.createElement('button');
+      b.className = 'diff-pill' + (d === UI.diff ? ' is-on' : '');
+      b.textContent = d.toUpperCase() + ' ' + (s.charts[d].level || 0);
+      b.addEventListener('click', function () {
+        UI.diff = d;
+        renderDetail();
+      });
+      row.appendChild(b);
+    });
+    A.$('#speed-val').textContent = A.settings.speed.toFixed(1);
+    renderRecords(s);
+  }
+
+  function renderRecords(song) {
+    var box = A.$('#song-records');
+    if (!box) return;
+    box.innerHTML = '';
+    var scores = A.getScores()[song.id] || {};
+    ['easy', 'normal', 'hard'].forEach(function (d) {
+      if (!song.charts[d]) return;
+      var rec = scores[d];
+      var el = document.createElement('div');
+      el.className = 'rec-item' + (rec ? '' : ' is-empty');
+      el.innerHTML = '<label>' + d.toUpperCase() + ' ' + (song.charts[d].level || '') + '</label>' +
+        '<b>' + (rec ? A.padScore(rec.score) + '<span class="rank-mini">' + (rec.rank || '') + '</span>' : '尚未挑战') + '</b>';
+      box.appendChild(el);
+    });
+  }
+
+  /* ---------------- my charts ---------------- */
+  function renderMyCharts() {
+    var charts = A.getCharts();
+    var list = A.$('#chart-list');
+    list.innerHTML = '';
+    A.$('#charts-empty').style.display = charts.length ? 'none' : '';
+    A.$('#charts-sub').textContent = charts.length + ' 个自制谱面';
+    charts.forEach(function (c, i) {
+      var item = document.createElement('div');
+      item.className = 'chart-item';
+      var best = A.bestScore(c.id);
+      item.innerHTML =
+        '<div class="ci-idx">' + (i + 1) + '</div>' +
+        '<div class="ci-text"><strong>' + esc(c.title) + '</strong>' +
+        '<span>' + (c.diff || 'hard').toUpperCase() + ' ' + (c.level || 9) + ' · ' + (c.notes ? c.notes.length : 0) + ' 音符 · ' + A.fmtTime(c.duration) +
+        (best ? ' · BEST ' + A.padScore(best) : '') + '</span></div>' +
+        '<div class="ci-actions">' +
+        '<button data-act="play">试玩</button>' +
+        '<button data-act="edit">编辑</button>' +
+        '<button data-act="del" class="ci-del">删除</button>' +
+        '</div>';
+      item.querySelector('[data-act="play"]').addEventListener('click', function () { playCustom(c); });
+      item.querySelector('[data-act="edit"]').addEventListener('click', function () { editCustom(c); });
+      item.querySelector('[data-act="del"]').addEventListener('click', function () {
+        A.modal({
+          title: '删除谱面', body: '“' + esc(c.title) + '”将被删除，无法恢复。', okText: '删除',
+          onOk: function () {
+            A.removeChart(c.id);
+            renderMyCharts();
+            refreshHomeStats();
+            A.toast('已删除');
+          }
+        });
+      });
+      list.appendChild(item);
+    });
+  }
+
+  /* ---------------- custom audio ---------------- */
+  function audioUrlFor(chart) {
+    if (!chart || !chart.audio) return Promise.resolve(null);
+    if (chart.audio.type === 'builtin') {
+      var s = A.BUILTIN.find(function (x) { return x.id === chart.audio.id; });
+      return Promise.resolve(s ? s.audio : null);
+    }
+    return A.getAudio(chart.audio.id).then(function (blob) {
+      return blob ? URL.createObjectURL(blob) : null;
+    });
+  }
+
+  function playCustom(chart) {
+    audioUrlFor(chart).then(function (url) {
+      if (!url) { A.toast('找不到该谱面的音频'); return; }
+      var song = {
+        id: chart.id, title: chart.title, artist: chart.artist || '自制',
+        audio: url, duration: chart.duration, bpm: chart.bpm || 0, cover: '',
+        charts: {}
+      };
+      song.charts[chart.diff || 'hard'] = { level: chart.level || 9, notes: chart.notes };
+      UI.diff = chart.diff || 'hard';
+      startGame(song, UI.diff, true);
+    });
+  }
+
+  function editCustom(chart) {
+    audioUrlFor(chart).then(function (url) {
+      openEditor(function (ed) {
+        ed.loadChart(chart, url);
+        if (url && chart.audio.type === 'custom') {
+          var c = { id: chart.audio.id, name: chart.title + '.mp3', url: url };
+          if (!ed.customAudio.some(function (x) { return x.id === c.id; })) ed.customAudio.push(c);
+        }
+      });
+    });
+  }
+
+  /* ---------------- game flow ---------------- */
+  function startGame(song, diffKey, isCustom) {
+    var chart = song.charts[diffKey];
+    if (!chart) { A.toast('该曲目没有这个难度的谱面'); return; }
+    A.$('#game-layer').classList.add('is-open');
+    A.$('#hud-song').textContent = song.title;
+    A.$('#hud-diff').textContent = diffKey.toUpperCase() + ' ' + (chart.level || '');
+    A.$('#pause-overlay').classList.remove('is-open');
+    A.$('#game-progress').style.width = '0%';
+
+    var g = new A.Game(A.$('#game-canvas'), song, diffKey, {
+      speed: A.settings.speed,
+      offset: A.settings.offset,
+      volume: A.settings.volume,
+      autoStart: true,
+      onScore: function (st) {
+        A.$('#hud-score').textContent = A.padScore(st.score);
+        A.$('#game-progress').style.width = (st.progress * 100).toFixed(1) + '%';
+      },
+      onEnd: function (res) {
+        setTimeout(function () { finishGame(song, diffKey, res); }, 320);
+      }
+    });
+    UI.game = g;
+    // we are inside the START tap/click here -> unlock audio for mobile
+    g.unlock();
+    UI.lastGame = { song: song, diff: diffKey, custom: isCustom };
+    countdown();
+  }
+
+  function countdown() {
+    var el = A.$('#countdown');
+    var span = el.querySelector('span');
+    var steps = ['3', '2', '1', 'GO'];
+    el.classList.add('is-open');
+    var i = 0;
+    function tick() {
+      if (i >= steps.length) { el.classList.remove('is-open'); return; }
+      span.textContent = steps[i];
+      span.style.animation = 'none';
+      void span.offsetWidth;
+      span.style.animation = '';
+      i++;
+      setTimeout(tick, i === steps.length ? 420 : 800);
+    }
+    tick();
+  }
+
+  function finishGame(song, diffKey, res) {
+    if (UI.game) { UI.game.stop(); UI.game = null; }
+    A.$('#game-layer').classList.remove('is-open');
+
+    var rank = A.rankOf(res.acc);
+    A.$('#rank-letter').textContent = rank;
+    var badge = A.$('#rank-badge');
+    badge.className = 'rank-badge rank-' + rank;
+    A.$('#result-title').textContent = song.title + ' · ' + diffKey.toUpperCase() + ' ' +
+      (song.charts[diffKey] ? song.charts[diffKey].level : '');
+    A.$('#result-sub').textContent = song.artist || '';
+    A.$('#result-score').textContent = A.padScore(res.score);
+    A.$('#res-perfect').textContent = res.counts.perfect;
+    A.$('#res-great').textContent = res.counts.great;
+    A.$('#res-good').textContent = res.counts.good;
+    A.$('#res-miss').textContent = res.counts.miss;
+    A.$('#res-acc').textContent = (res.acc * 100).toFixed(2) + '%';
+    A.$('#res-combo').textContent = res.maxCombo;
+    A.$('#res-speed').textContent = A.settings.speed.toFixed(1);
+
+    if (song.id !== 'test') {
+      A.setScore(song.id, diffKey, { score: res.score, acc: res.acc, rank: rank, combo: res.maxCombo });
+    }
+    refreshHomeStats();
+    show('result');
+  }
+
+  function quitGame() {
+    if (UI.game) { UI.game.stop(); UI.game = null; }
+    A.$('#game-layer').classList.remove('is-open');
+    A.$('#pause-overlay').classList.remove('is-open');
+    show('select');
+  }
+
+  /* ---------------- editor ---------------- */
+  function openEditor(mount) {
+    show('editor');
+    if (!UI.editor) {
+      UI.editor = new A.Editor({
+        onPlayTest: function (chart) {
+          var url = UI.editor.customAudio.find(function (c) { return c.id === (chart.audio || '').split(':')[1]; });
+          var src = null;
+          var key = (chart.audio || '').split(':');
+          if (key[0] === 'builtin') {
+            var s = A.BUILTIN.find(function (x) { return x.id === key[1]; });
+            src = s ? s.audio : null;
+          } else if (url) src = url.url;
+          if (!src) { A.toast('音频未就绪'); return; }
+          var song = {
+            id: 'test', title: chart.title, artist: chart.artist,
+            audio: src, duration: chart.duration, bpm: chart.bpm, cover: '',
+            charts: {}
+          };
+          song.charts[chart.diff] = { level: chart.level, notes: chart.notes };
+          UI.diff = chart.diff;
+          startGame(song, chart.diff, true);
+        }
+      });
+      UI.editor.onSaved = function () { renderMyCharts(); refreshHomeStats(); };
+      UI.editor.setLibrary();
+    }
+    if (mount) mount(UI.editor);
+  }
+
+  function newChart() {
+    openEditor(function (ed) {
+      ed.editingId = null;
+      ed.chartTitle = '';
+      ed.notes = []; ed.history = []; ed.selected = -1;
+      ed.hint.classList.remove('is-hidden');
+      ed.setLibrary();
+      if (!ed.songSel.value && A.BUILTIN[0]) ed.songSel.value = 'builtin:' + A.BUILTIN[0].id;
+      ed.loadSong(ed.songSel.value || ('builtin:' + A.BUILTIN[0].id));
+    });
+  }
+
+  /* ---------------- custom audio import ---------------- */
+  function importAudio(file) {
+    if (!file) return;
+    var id = 'au_' + A.uid();
+    var blob = file.slice(0, file.size, file.type || 'audio/mpeg');
+    A.putAudio(id, blob).then(function () {
+      var url = URL.createObjectURL(blob);
+      openEditor(function (ed) {
+        ed.customAudio.push({ id: id, name: file.name, url: url });
+        ed.editingId = null;
+        ed.setLibrary();
+        ed.songSel.value = 'custom:' + id;
+        ed.loadSong('custom:' + id);
+      });
+      A.toast('已导入音频：' + file.name);
+    }).catch(function () {
+      // fallback: session only
+      var url2 = URL.createObjectURL(blob);
+      openEditor(function (ed) {
+        ed.customAudio.push({ id: id, name: file.name, url: url2 });
+        ed.setLibrary();
+        ed.loadSong('custom:' + id);
+      });
+      A.toast('音频已载入（本次会话有效）');
+    });
+  }
+
+  /* ---------------- settings ---------------- */
+  function bindSettings() {
+    var s = A.settings;
+
+    var off = A.$('#set-offset'), offv = A.$('#set-offset-val');
+    off.value = s.offset; offv.textContent = s.offset + ' ms';
+    off.addEventListener('input', function () {
+      s.offset = +off.value; offv.textContent = s.offset + ' ms'; A.saveSettings();
+    });
+
+    var sp = A.$('#set-speed'), spv = A.$('#set-speed-val');
+    sp.value = s.speed; spv.textContent = s.speed.toFixed(1) + '×';
+    sp.addEventListener('input', function () {
+      s.speed = +sp.value; spv.textContent = s.speed.toFixed(1) + '×'; A.saveSettings();
+    });
+
+    var vo = A.$('#set-vol'), vov = A.$('#set-vol-val');
+    vo.value = s.volume; vov.textContent = s.volume + '%';
+    vo.addEventListener('input', function () {
+      s.volume = +vo.value; vov.textContent = s.volume + '%'; A.saveSettings();
+    });
+
+    A.$('#set-reset').addEventListener('click', function () {
+      A.modal({
+        title: '重置全部数据',
+        body: '将清除成绩、设置与自制谱面，且不可恢复。',
+        okText: '重置',
+        onOk: function () { A.resetAll(); location.reload(); }
+      });
+    });
+  }
+
+  /* ---------------- aurora background ---------------- */
+  function initAurora() {
+    var cv = A.$('#aurora');
+    var ctx = cv.getContext('2d');
+    var dpr = Math.min(w.devicePixelRatio || 1, 2);
+    var W, H, dots = [];
+
+    function resize() {
+      W = cv.clientWidth; H = cv.clientHeight;
+      cv.width = W * dpr; cv.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+    w.addEventListener('resize', resize);
+
+    for (var i = 0; i < 46; i++) {
+      dots.push({
+        x: Math.random(), y: Math.random(),
+        r: 0.6 + Math.random() * 1.8,
+        s: 0.02 + Math.random() * 0.08,
+        a: 0.15 + Math.random() * 0.5,
+        hue: Math.random() > 0.5 ? '167,139,250' : '125,211,252'
+      });
+    }
+
+    var t = 0;
+    function draw() {
+      t += 0.006;
+      ctx.clearRect(0, 0, W, H);
+      // soft blobs
+      var blobs = [
+        { x: W * (0.2 + Math.sin(t) * 0.08), y: H * (0.18 + Math.cos(t * 1.3) * 0.06), r: W * 0.55, c: '124,58,237' },
+        { x: W * (0.85 + Math.cos(t * 0.8) * 0.07), y: H * (0.12 + Math.sin(t) * 0.05), r: W * 0.45, c: '14,165,233' },
+        { x: W * (0.5 + Math.sin(t * 0.7) * 0.1), y: H * (1.02 + Math.cos(t) * 0.04), r: W * 0.5, c: '244,114,182' }
+      ];
+      blobs.forEach(function (b) {
+        var g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+        g.addColorStop(0, 'rgba(' + b.c + ',0.16)');
+        g.addColorStop(0.6, 'rgba(' + b.c + ',0.05)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      });
+      // stars
+      dots.forEach(function (d) {
+        d.y -= d.s * 0.0016;
+        if (d.y < -0.02) { d.y = 1.02; d.x = Math.random(); }
+        var tw = 0.5 + 0.5 * Math.sin(t * 40 + d.x * 20);
+        ctx.beginPath();
+        ctx.arc(d.x * W, d.y * H, d.r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(' + d.hue + ',' + (d.a * tw).toFixed(3) + ')';
+        ctx.fill();
+      });
+      requestAnimationFrame(draw);
+    }
+    draw();
+  }
+
+  /* ---------------- 5+ App integration ---------------- */
+  function initPlus() {
+    if (!w.plus) { document.addEventListener('plusready', initPlus, false); return; }
+    try {
+      plus.navigator.setStatusBarStyle('light');
+      plus.navigator.setStatusBarBackground('#06070f');
+      plus.screen.lockOrientation('portrait-primary');
+    } catch (e) {}
+    plus.key.addEventListener('backbutton', function () {
+      if (A.$('#modal').classList.contains('is-open')) { A.closeModal(); return; }
+      if (A.$('#game-layer').classList.contains('is-open')) {
+        if (A.$('#pause-overlay').classList.contains('is-open')) { UI.lastGame = null; quitGame(); }
+        else A.$('#btn-pause').click();
+        return;
+      }
+      if (UI.screen === 'home') { plus.runtime.quit(); return; }
+      if (UI.screen === 'editor' && UI.editor) UI.editor.pause();
+      show('home');
+    });
+  }
+
+  /* ---------------- boot ---------------- */
+  function boot() {
+    initAurora();
+    refreshHomeStats();
+    bindSettings();
+
+    A.$('#go-play').addEventListener('click', function () { show('select'); });
+    A.$('#go-create').addEventListener('click', function () { show('charts'); });
+    A.$('#go-settings').addEventListener('click', function () { show('settings'); });
+    A.$('#go-about').addEventListener('click', function () {
+      A.modal({
+        title: 'Angelox',
+        body:
+          '作者 Kibrel Heart；<br>' +
+          '<span style="color:#8f99c3">操作：← / → 方向键（或 D / F），手机上直接点按左/右轨道；长条音符要按住到尾巴。</span>',
+        hideCancel: true, okText: '我悟了'
+      });
+    });
+    A.$('#select-new').addEventListener('click', newChart);
+    A.$('#charts-new').addEventListener('click', newChart);
+
+    A.$$('[data-back]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (UI.editor && UI.screen === 'editor') UI.editor.pause();
+        show(b.dataset.back);
+      });
+    });
+
+    A.$('#speed-down').addEventListener('click', function () {
+      A.settings.speed = A.clamp(+(A.settings.speed - 0.1).toFixed(1), 1, 5);
+      A.saveSettings(); renderDetail();
+    });
+    A.$('#speed-up').addEventListener('click', function () {
+      A.settings.speed = A.clamp(+(A.settings.speed + 0.1).toFixed(1), 1, 5);
+      A.saveSettings(); renderDetail();
+    });
+
+    A.$('#btn-play').addEventListener('click', function () {
+      if (!UI.song) return;
+      startGame(UI.song, UI.diff, false);
+    });
+
+    // game layer buttons
+    A.$('#btn-pause').addEventListener('click', function () {
+      if (!UI.game) return;
+      if (UI.game.state === 'paused') { UI.game.resume(); A.$('#pause-overlay').classList.remove('is-open'); }
+      else {
+        UI.game.pause();
+        A.$('#pause-info').textContent = '连击 ' + UI.game.combo + ' · 分数 ' + A.padScore(UI.game.score);
+        A.$('#pause-overlay').classList.add('is-open');
+      }
+    });
+    A.$('#btn-resume').addEventListener('click', function () {
+      if (UI.game) UI.game.resume();
+      A.$('#pause-overlay').classList.remove('is-open');
+    });
+    A.$('#btn-restart').addEventListener('click', function () {
+      var last = UI.lastGame;
+      if (UI.game) { UI.game.stop(); UI.game = null; }
+      A.$('#pause-overlay').classList.remove('is-open');
+      if (last) startGame(last.song, last.diff, last.custom);
+    });
+    A.$('#btn-quit').addEventListener('click', function () {
+      UI.lastGame = null;
+      quitGame();
+    });
+
+    // result
+    A.$('#res-retry').addEventListener('click', function () {
+      var last = UI.lastGame;
+      if (!last) { show('select'); return; }
+      startGame(last.song, last.diff, last.custom);
+    });
+    A.$('#res-select').addEventListener('click', function () { show('select'); });
+    A.$('#res-home').addEventListener('click', function () { show('home'); });
+
+    // file pickers
+    A.$('#file-audio').addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) importAudio(f);
+    });
+    A.$('#file-json').addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        openEditor(function (ed) { ed.importJSON(String(reader.result)); });
+      };
+      reader.readAsText(f);
+    });
+    A.$('#ed-json').addEventListener('click', function () { A.$('#file-json').click(); });
+
+    // pause with esc
+    w.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && UI.game && A.$('#game-layer').classList.contains('is-open')) {
+        A.$('#btn-pause').click();
+      }
+    });
+
+    // auto pause when hidden
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && UI.game && UI.game.state === 'play') A.$('#btn-pause').click();
+    });
+
+    // default select song
+    UI.song = A.BUILTIN[0];
+    UI.diff = 'normal';
+    if (UI.song && !UI.song.charts[UI.diff]) UI.diff = 'easy';
+    renderSongs();
+    show('home');
+    A.app = UI;
+    initPlus();
+  }
+
+  if (document.readyState === 'complete' || document.readyState === 'interactive') {
+    setTimeout(boot, 0);
+  } else {
+    document.addEventListener('DOMContentLoaded', boot);
+  }
+
+})(window);

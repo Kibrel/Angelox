@@ -1,16 +1,287 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#080811">
-  <title>Angelox</title>
-  <link rel="stylesheet" href="css/minimal.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#06070f">
+<title>Angelox</title>
+<link rel="icon" href="assets/img/icon.png">
+<link rel="apple-touch-icon" href="assets/img/icon.png">
+<link rel="stylesheet" href="css/style.css">
 </head>
-<body class="home-page">
-  <main class="home-content">
-    <h1 class="wordmark">Angelox</h1>
-    <a class="start-button" href="levels.html">开始游戏</a>
-  </main>
+<body>
+<div id="app">
+
+  <canvas id="aurora"></canvas>
+
+  <div class="frame">
+
+    <!-- ================= HOME ================= -->
+    <section class="screen is-active" id="screen-home">
+      <div class="home-wrap">
+        <div class="brand">
+          <div class="brand-halo"></div>
+          <div class="brand-mark"><img src="assets/img/icon.png" alt="Angelox"></div>
+          <h1 class="logo">Angelox</h1>
+          <div class="logo-sub">RHYTHM</div>
+        </div>
+
+        <div class="home-actions">
+          <button class="btn btn-hero" id="go-play">
+            <span class="btn-main">开始游戏</span>
+            <span class="btn-sub">PLAY</span>
+          </button>
+          <button class="btn btn-hero ghost" id="go-create">
+            <span class="btn-main">自制谱面</span>
+            <span class="btn-sub">CREATE</span>
+          </button>
+          <div class="home-mini">
+            <button class="btn btn-chip" id="go-settings">设置</button>
+            <button class="btn btn-chip" id="go-about">关于</button>
+          </div>
+        </div>
+
+        <div class="home-foot">
+          <div class="stat"><span id="foot-songs">2</span><label>曲目</label></div>
+          <div class="stat"><span id="foot-score">0</span><label>最高分</label></div>
+          <div class="stat"><span id="foot-charts">0</span><label>自制谱</label></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SELECT ================= -->
+    <section class="screen" id="screen-select">
+      <header class="head">
+        <button class="icon-btn" data-back="home" aria-label="返回">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="head-title">
+          <h2>曲目</h2>
+          <span id="select-sub">2 tracks · 2 keys</span>
+        </div>
+        <button class="icon-btn" id="select-new" aria-label="新建谱面">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+
+      <div class="song-scroll" id="song-list"></div>
+
+      <div class="record-strip" id="song-records"></div>
+
+      <div class="detail glass" id="song-detail">
+        <div class="detail-info">
+          <h3 id="detail-title">—</h3>
+          <p id="detail-artist">—</p>
+          <div class="meta-row">
+            <span><label>BPM</label><b id="detail-bpm">—</b></span>
+            <span><label>时长</label><b id="detail-dur">—</b></span>
+            <span><label>音符</label><b id="detail-notes">—</b></span>
+          </div>
+        </div>
+        <div class="diff-row" id="diff-row"></div>
+        <div class="speed-row">
+          <button class="round-btn" id="speed-down">−</button>
+          <div class="speed-val"><b id="speed-val">2.0</b><label>流速</label></div>
+          <button class="round-btn" id="speed-up">＋</button>
+        </div>
+        <button class="btn btn-start" id="btn-play">START</button>
+      </div>
+    </section>
+
+    <!-- ================= MY CHARTS ================= -->
+    <section class="screen" id="screen-charts">
+      <header class="head">
+        <button class="icon-btn" data-back="home" aria-label="返回">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="head-title">
+          <h2>自制谱面</h2>
+          <span id="charts-sub">录制 / 编辑 / 试玩</span>
+        </div>
+        <button class="icon-btn" id="charts-new" aria-label="新建">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="chart-list" id="chart-list"></div>
+      <div class="empty-hint" id="charts-empty">
+        <div class="empty-orb"></div>
+        <p>还没有自制谱面</p>
+        <small>点右上角 ＋ 进入谱面编辑器，跟着音乐敲出属于你的节奏。</small>
+      </div>
+    </section>
+
+    <!-- ================= SETTINGS ================= -->
+    <section class="screen" id="screen-settings">
+      <header class="head">
+        <button class="icon-btn" data-back="home" aria-label="返回">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="head-title"><h2>设置</h2><span>手感与显示</span></div>
+        <div style="width:44px"></div>
+      </header>
+
+      <div class="setting-list">
+        <div class="setting glass">
+          <div class="setting-head"><b>音画偏移</b><span id="set-offset-val">0 ms</span></div>
+          <input type="range" id="set-offset" min="-200" max="200" step="5" value="0">
+          <small>音符提前/滞后于音乐。觉得打击晚 → 调小；早 → 调大。</small>
+        </div>
+        <div class="setting glass">
+          <div class="setting-head"><b>默认流速</b><span id="set-speed-val">2.0×</span></div>
+          <input type="range" id="set-speed" min="1" max="5" step="0.1" value="2">
+          <small>越大音符下落越快，判定时间不变。</small>
+        </div>
+        <div class="setting glass">
+          <div class="setting-head"><b>音量</b><span id="set-vol-val">80%</span></div>
+          <input type="range" id="set-vol" min="0" max="100" step="5" value="80">
+        </div>
+        <div class="setting glass row">
+          <div><b>键位</b><small>← / →　手机上直接点按左右轨道</small></div>
+          <span class="keys">← →</span>
+        </div>
+        <div class="setting glass row">
+          <div><b>重置数据</b><small>清除成绩与自制谱面</small></div>
+          <button class="btn btn-chip danger" id="set-reset">重置</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= EDITOR ================= -->
+    <section class="screen" id="screen-editor">
+      <header class="head">
+        <button class="icon-btn" data-back="charts" aria-label="返回">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="head-title">
+          <h2 id="ed-title">新建谱面</h2>
+          <span id="ed-sub">跟随音乐敲击 2 个轨道</span>
+        </div>
+        <button class="icon-btn" id="ed-save" aria-label="保存">
+          <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </header>
+
+      <div class="ed-songbar glass">
+        <select id="ed-song"></select>
+        <button class="btn btn-chip" id="ed-import">导入音频</button>
+        <button class="btn btn-chip" id="ed-json">导入谱面</button>
+        <span class="ed-duration" id="ed-duration">0:00</span>
+      </div>
+
+      <div class="ed-stage">
+        <canvas id="ed-canvas"></canvas>
+        <div class="ed-hint" id="ed-hint">按 ▶ 播放音乐，跟着节奏敲击下方 2 个轨道（长按 = 长条音符）</div>
+      </div>
+
+      <div class="ed-transport glass">
+        <button class="round-btn big" id="ed-play" aria-label="播放">
+          <svg viewBox="0 0 24 24" id="ed-play-icon"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>
+        </button>
+        <button class="btn btn-rec" id="ed-rec"><i></i>录制</button>
+        <span class="ed-time" id="ed-time">0:00.00</span>
+      </div>
+      <div class="ed-tools">
+        <button class="btn btn-chip" id="ed-undo">撤销</button>
+        <button class="btn btn-chip" id="ed-clear">清空</button>
+        <button class="btn btn-chip" id="ed-test">试玩</button>
+        <button class="btn btn-chip" id="ed-export">导出</button>
+      </div>
+
+      <div class="ed-pads" id="ed-pads">
+        <div class="ed-pad" data-lane="0"><span>←</span></div>
+        <div class="ed-pad" data-lane="1"><span>→</span></div>
+      </div>
+
+      <div class="ed-status">
+        <span id="ed-count">0 个音符</span>
+        <span id="ed-diff-wrap">难度
+          <button class="diff-pill" data-diff="easy">3</button>
+          <button class="diff-pill" data-diff="normal">6</button>
+          <button class="diff-pill is-on" data-diff="hard">9</button>
+        </span>
+      </div>
+    </section>
+
+    <!-- ================= RESULT ================= -->
+    <section class="screen" id="screen-result">
+      <div class="result-wrap">
+        <div class="rank-badge" id="rank-badge"><span id="rank-letter">S</span></div>
+        <h2 class="result-title" id="result-title">—</h2>
+        <p class="result-sub" id="result-sub">—</p>
+        <div class="score-big"><b id="result-score">000000</b><label>SCORE</label></div>
+        <div class="result-stats">
+          <div><b id="res-perfect">0</b><label>PERFECT</label></div>
+          <div><b id="res-great">0</b><label>GREAT</label></div>
+          <div><b id="res-good">0</b><label>GOOD</label></div>
+          <div><b id="res-miss">0</b><label>MISS</label></div>
+        </div>
+        <div class="result-meta">
+          <span>准确率 <b id="res-acc">0%</b></span>
+          <span>最大连击 <b id="res-combo">0</b></span>
+          <span>流速 <b id="res-speed">2.0</b></span>
+        </div>
+        <div class="result-actions">
+          <button class="btn btn-chip" id="res-retry">再来一次</button>
+          <button class="btn btn-chip" id="res-select">选曲</button>
+          <button class="btn btn-primary" id="res-home">回主页</button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ================= GAME LAYER ================= -->
+  <div class="game-layer" id="game-layer">
+    <canvas id="game-canvas"></canvas>
+    <div class="game-hud">
+      <div class="hud-left">
+        <span class="hud-song" id="hud-song">—</span>
+        <span class="hud-diff" id="hud-diff">HARD 9</span>
+      </div>
+      <div class="hud-score"><b id="hud-score">000000</b><label>SCORE</label></div>
+      <div class="hud-right">
+        <button class="icon-btn" id="btn-pause" aria-label="暂停">
+          <svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="progress"><i id="game-progress"></i></div>
+
+    <div class="pause-overlay" id="pause-overlay">
+      <div class="pause-card glass">
+        <h3>已暂停</h3>
+        <p id="pause-info">—</p>
+        <button class="btn btn-primary" id="btn-resume">继续</button>
+        <button class="btn btn-chip" id="btn-restart">重新开始</button>
+        <button class="btn btn-chip" id="btn-quit">退出曲目</button>
+      </div>
+    </div>
+
+    <div class="countdown" id="countdown"><span>3</span></div>
+  </div>
+
+  <!-- modal / toast -->
+  <div class="modal" id="modal">
+    <div class="modal-card glass">
+      <h3 id="modal-title">标题</h3>
+      <p id="modal-body">内容</p>
+      <div id="modal-slot"></div>
+      <div class="modal-actions">
+        <button class="btn btn-chip" id="modal-cancel">取消</button>
+        <button class="btn btn-primary" id="modal-ok">确定</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <input type="file" id="file-audio" accept="audio/*" hidden>
+  <input type="file" id="file-json" accept=".json,application/json" hidden>
+</div>
+
+<script src="js/charts.builtin.js"></script>
+<script src="js/core.js"></script>
+<script src="js/game.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>
