@@ -15,6 +15,15 @@ META = {
                          audio='assets/audio/huangtangyao.mp3',
                          cover='assets/covers/huangtangyao.jpg',
                          bpm=96, color='#fbbf24'),
+    'badapple_orig': dict(id='badapple_orig', title='Bad Apple!! (Original)',
+                          artist='Alstroemeria Records',
+                          audio='assets/audio/badapple_orig.mp3',
+                          cover='assets/covers/badapple_orig.jpg',
+                          bpm=138, color='#f87171'),
+    'leyixiaolao': dict(id='leyixiaolao', title='乐意效劳', artist='こっちのけんと',
+                        audio='assets/audio/leyixiaolao.mp3',
+                        cover='assets/covers/leyixiaolao.jpg',
+                        bpm=148, color='#34d399'),
 }
 
 out = []

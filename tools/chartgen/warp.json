@@ -259,5 +259,20 @@
   "goff": 0.0,
   "points": [],
   "source": "audio"
+ },
+ "badapple_orig": {
+  "duration": 315.22,
+  "gscale": 1.0,
+  "goff": -0.032,
+  "points": [],
+  "source": "audio",
+  "sensitivity": 1.1
+ },
+ "leyixiaolao": {
+  "duration": 162.56,
+  "gscale": 1.0,
+  "goff": -0.03,
+  "points": [],
+  "source": "audio"
  }
 }

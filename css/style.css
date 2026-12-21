@@ -111,6 +111,12 @@ body::after{
 .stat span{font-size:20px;font-weight:700;color:#e5e9ff}
 .stat label{font-size:10px;letter-spacing:.24em;color:#7b84ad}
 
+/* build / version, pinned to the very bottom of the home screen */
+.app-version{position:absolute;left:0;right:0;bottom:calc(8px + var(--safe-b));text-align:center;
+  font-size:10px;letter-spacing:.22em;color:#59618a;pointer-events:none;
+  transition:color .3s}
+.app-version.is-new{color:#fcd34d}
+
 /* ============ head ============ */
 .head{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex:0 0 auto}
 .head-title{flex:1}

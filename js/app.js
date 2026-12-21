@@ -46,6 +46,8 @@
     A.$('#foot-songs').textContent = A.BUILTIN.length;
     A.$('#foot-score').textContent = best ? A.padScore(best) : 0;
     A.$('#foot-charts').textContent = charts.length;
+    var ver = A.$('#app-version');
+    if (ver) ver.textContent = 'v' + A.VERSION;
   }
 
   /* ---------------- song select ---------------- */
@@ -473,6 +475,126 @@
     });
   }
 
+  /* ---------------- update check ---------------- */
+  // GET A.VERSION_URL -> "1.0.2" | "1.0.2|120" | {"version":"1.0.2","code":120,"url":"...","notes":"..."}
+  // any failure is silent: a game that cannot reach its release feed must still start.
+  function cmpVersion(a, b) {
+    var pa = String(a || '').replace(/^v/i, '').split('.');
+    var pb = String(b || '').replace(/^v/i, '').split('.');
+    var n = Math.max(pa.length, pb.length);
+    for (var i = 0; i < n; i++) {
+      var x = parseInt(pa[i], 10) || 0, y = parseInt(pb[i], 10) || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function parseRelease(txt) {
+    txt = String(txt == null ? '' : txt).trim();
+    if (!txt) return null;
+    if (txt.charAt(0) === '{') {
+      try {
+        var o = JSON.parse(txt);
+        return {
+          version: String(o.version || o.name || '').replace(/^v/i, ''),
+          code: parseInt(o.code, 10) || 0,
+          url: o.url || '',
+          notes: o.notes || o.changelog || ''
+        };
+      } catch (e) { return null; }
+    }
+    var parts = txt.split(/[|,\s]+/).filter(Boolean);
+    return {
+      version: (parts[0] || '').replace(/^v/i, ''),
+      code: parseInt(parts[1], 10) || 0,
+      url: parts[2] || '',
+      notes: ''
+    };
+  }
+
+  function openSite(url) {
+    url = url || A.SITE;
+    // 5+ runtime / APK shell: hand the URL to the system browser
+    if (w.plus && w.plus.runtime && typeof w.plus.runtime.openURL === 'function') {
+      try { w.plus.runtime.openURL(url); return; } catch (e) { }
+    }
+    if (typeof w.open === 'function') w.open(url, '_blank');
+  }
+
+  function promptUpdate(rel) {
+    var badge = A.$('#app-version');
+    if (badge) badge.classList.add('is-new');
+    A.modal({
+      title: '发现新版本 v' + rel.version,
+      body: (rel.notes ? esc(rel.notes) + '<br>' : '') +
+        '<span style="color:#8f99c3">当前版本 v' + A.VERSION + '，请前往官网下载最新版本。</span>',
+      okText: '去官网更新',
+      cancelText: '以后再说',
+      onOk: function () { openSite(rel.url); }
+    });
+  }
+
+  function checkUpdate() {
+    var done = false;
+
+    function settle(txt) {
+      if (done) return;
+      done = true;
+      var rel = parseRelease(txt);
+      if (!rel || !rel.version) return;
+      var newer = (rel.code && A.VERSION_CODE)
+        ? rel.code > A.VERSION_CODE
+        : cmpVersion(rel.version, A.VERSION) > 0;
+      if (newer) promptUpdate(rel);
+    }
+    function fail() { done = true; }
+
+    function network() {
+      var url = A.VERSION_URL + (A.VERSION_URL.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now();
+      try {
+        if (w.fetch) {
+          var ctl = w.AbortController ? new w.AbortController() : null;
+          var opt = { cache: 'no-store' };
+          if (ctl) opt.signal = ctl.signal;
+          setTimeout(function () { if (ctl && !done) ctl.abort(); }, 6000);
+          w.fetch(url, opt).then(function (r) {
+            if (!r || !r.ok) { fail(); return ''; }
+            return r.text().then(function (t) { settle(t); }, fail);
+          }, fail);
+          return;
+        }
+      } catch (e) { /* fall through to XHR */ }
+
+      try {
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', url, true);
+        xhr.timeout = 6000;
+        xhr.onload = function () {
+          if (xhr.status >= 200 && xhr.status < 300) settle(xhr.responseText);
+          else fail();
+        };
+        xhr.onerror = xhr.ontimeout = fail;
+        xhr.send();
+      } catch (e) { /* offline: nothing to do */ }
+    }
+
+    // the APK shell fetches the release file natively (a file:// page is not always
+    // allowed to reach it cross-origin), so prefer its cache and only then go to HTTP
+    var bridge = w.AngeloxNative;
+    if (bridge && typeof bridge.getVersionText === 'function') {
+      var tries = 0;
+      (function poll() {
+        var txt = '';
+        try { txt = bridge.getVersionText() || ''; } catch (e) { txt = ''; }
+        if (txt) { settle(txt); return; }
+        if (++tries > 6) { network(); return; }
+        setTimeout(poll, 900);
+      })();
+      return;
+    }
+    network();
+  }
+
   /* ---------------- boot ---------------- */
   function boot() {
     initAurora();
@@ -487,7 +609,8 @@
         title: 'Angelox',
         body:
           '作者 Kibrel Heart；<br>' +
-          '<span style="color:#8f99c3">操作：← / → 方向键（或 D / F），手机上直接点按左/右轨道；长条音符要按住到尾巴。</span>',
+          '<span style="color:#8f99c3">操作：← / → 方向键（或 D / F），手机上直接点按左/右轨道；长条音符要按住到尾巴。</span>' +
+          '<br><span style="color:#6f789e;font-size:12px">版本 v' + A.VERSION + '</span>',
         hideCancel: true, okText: '我悟了'
       });
     });
@@ -587,6 +710,7 @@
     show('home');
     A.app = UI;
     initPlus();
+    checkUpdate();
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {

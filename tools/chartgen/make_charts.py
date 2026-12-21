@@ -22,6 +22,13 @@ SONGS = [
     dict(id='huangtangyao', mid=P.SONGS['huangtangyao']['mid'],
          title='荒唐谣', artist='DOUDOU', mp3name='huangtangyao.mp3',
          diff_levels={'easy': 3, 'normal': 6, 'hard': 9}),
+    dict(id='badapple_orig', mid=P.SONGS['badapple_orig']['mid'],
+         title='Bad Apple!! (Original)', artist='Alstroemeria Records',
+         mp3name='badapple_orig.mp3',
+         diff_levels={'easy': 4, 'normal': 7, 'hard': 9}),
+    dict(id='leyixiaolao', mid=P.SONGS['leyixiaolao']['mid'],
+         title='乐意效劳', artist='こっちのけんと', mp3name='leyixiaolao.mp3',
+         diff_levels={'easy': 4, 'normal': 7, 'hard': 9}),
 ]
 
 # gap      : min spacing between two consecutive onsets (audio seconds, any lane)
@@ -194,12 +201,18 @@ for s in SONGS:
     dur = WARP[s['id']]['duration']
     if src == 'audio':
         import make_charts_audio as audiochart
-        an = audiochart.analyze(P.SONGS[s['id']]['mp3'])
+        an = audiochart.analyze(P.SONGS[s['id']]['mp3'],
+                                sensitivity=WARP[s['id']].get('sensitivity', 1.35))
         charts = {}
+        # onset timestamps sit a few tens of ms before the spectral-flux peak,
+        # so audio charts take the same constant goff correction
+        agoff = WARP[s['id']].get('goff', 0.0) * 1000.0
         for diff in ('easy', 'normal', 'hard'):
             cfg = dict(DIFF[diff])
             arr = audiochart.chart(an, cfg, dur, cfg['hold'], cfg['holdshare'],
                                    seed=sum(ord(ch) for ch in s['id']))
+            if agoff:
+                arr = [[r[0] + agoff] + list(r[1:]) for r in arr]
             charts[diff] = {'level': s['diff_levels'][diff], 'notes': arr}
             lanes = [sum(1 for r in arr if r[1] == l) for l in range(LANES)]
             print(s['id'], diff, 'notes', len(arr), 'density %.2f/s' % (len(arr) / dur),

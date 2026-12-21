@@ -24,6 +24,13 @@
   A.padScore = function (n) { return String(Math.round(n || 0)).padStart(6, '0'); };
   A.uid = function () { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); };
 
+  /* ---------------- version / release info ---------------- */
+  // keep VERSION / VERSION_CODE in sync with unpackage/.../www/manifest.json (version.name / version.code)
+  A.VERSION = '1.0.2';
+  A.VERSION_CODE = 102;
+  A.SITE = 'https://kibrel.github.io/angelox/';
+  A.VERSION_URL = 'https://kibrel.github.io/angelox/version';
+
   /* ---------------- storage ---------------- */
   var KEY = {
     settings: 'angelox.settings',
