@@ -28,8 +28,8 @@
   // keep VERSION / VERSION_CODE in sync with unpackage/.../www/manifest.json (version.name / version.code)
   A.VERSION = '1.1.0';
   A.VERSION_CODE = 110;
-  A.SITE = 'https://kibrel.github.io/angelox/';
-  A.VERSION_URL = 'https://kibrel.github.io/angelox/version';
+  A.SITE = 'https://kibrel.github.io/Angelox/';
+  A.VERSION_URL = 'https://kibrel.github.io/Angelox/version';
 
   /* ---------------- storage ---------------- */
   var KEY = {
