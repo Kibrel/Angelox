@@ -1,19 +1,183 @@
 /* ============================================================
-   Angelox · gameplay engine (2 keys, fixed lanes, canvas)
+   Angelox · gameplay engine (2K / 4K selectable lanes, canvas)
    ============================================================ */
 (function (w) {
   'use strict';
   var A = w.AX;
 
   var PERFECT = 0.05, GREAT = 0.10, GOOD = 0.16;
+  // 判定保护：按在判定窗外、但又比下一个音早不了太多的那一次按键会被记住，
+  // 即使马上松手，音符到线时照样接住记 GOOD（连击不断）。只对点击音符生效。
+  var PROTECT = 0.30;
   var UNIT_VALUE = { 0: 1, 1: 0.7, 2: 0.35, 3: 0 };
+
+  /* ---------------- 打击音效 ---------------- */
+  // 直接用 Phira 默认资源包里的两声采样：click（点击音符）+ drag（长键）。
+  // 用 WebAudio 预解码播放，双押同时响也不会互相打断、延迟也低；
+  // 万一 file:// 下取不到文件（浏览器安全策略），自动退回 <audio> 播放。
+  var SFX_SRC = { click: 'assets/sfx/click.ogg', drag: 'assets/sfx/drag.ogg' };
+  var SFX_GAIN = { click: 0.34, drag: 0.62 };   // 采样本身已经录得很满，先压下来
+  var SFX_HOLD_GAIN = 0.45;                      // 长键中段铺底的 drag 音量
+  // 单次打击用哪一声：点击音符、长键的"头"和"尾"都是 click；
+  // 长键按住的那段（中段）才铺 drag
+  var SFX_BY_TYPE = { 0: 'click', 1: 'click' };
+  var SFX_LOAD = ['click', 'drag'];
+
+  function HitSfx() {
+    this.ctx = null;
+    this.out = null;
+    this.master = null;
+    this.vol = 0.8;
+    this.on = true;
+    this.buf = { click: null, drag: null };
+    this.el = { click: [], drag: [] };
+    this._loading = false;
+    this._noCtx = false;
+  }
+
+  HitSfx.prototype._ensure = function () {
+    if (this.ctx) return this.ctx;
+    if (this._noCtx) return null;
+    var AC = w.AudioContext || w.webkitAudioContext;
+    if (!AC) { this._noCtx = true; return null; }
+    try { this.ctx = new AC(); } catch (e) { this._noCtx = true; return null; }
+    var c = this.ctx;
+    // 多声叠在一起时压一下，双押/连打不爆音
+    var comp = c.createDynamicsCompressor();
+    comp.threshold.value = -10; comp.knee.value = 8; comp.ratio.value = 4;
+    comp.attack.value = 0.002; comp.release.value = 0.08;
+    var g = c.createGain();
+    g.gain.value = this.vol;
+    comp.connect(g); g.connect(c.destination);
+    this.master = g; this.out = comp;
+    return c;
+  };
+
+  HitSfx.prototype.setVolume = function (v) {
+    this.vol = Math.max(0, Math.min(1, v == null ? 0.8 : v));
+    if (this.master) this.master.gain.value = this.vol;
+    var self = this;
+    ['click', 'drag'].forEach(function (k) {
+      self.el[k].forEach(function (a) {
+        a.volume = Math.max(0, Math.min(1, self.vol * SFX_GAIN[k] * 1.6));
+      });
+    });
+  };
+
+  // 取采样：优先 fetch + decodeAudioData，拿不到就用 <audio> 兜底
+  HitSfx.prototype._load = function () {
+    if (this._loading) return;
+    this._loading = true;
+    var c = this.ctx, self = this;
+    if (!c) { this._loadElements(); return; }
+    SFX_LOAD.forEach(function (k) {
+      var p;
+      try {
+        p = w.fetch(SFX_SRC[k]).then(function (r) {
+          if (!r.ok) throw new Error('http ' + r.status);
+          return r.arrayBuffer();
+        }).then(function (ab) {
+          return new Promise(function (res, rej) { c.decodeAudioData(ab, res, rej); });
+        }).then(function (b) { self.buf[k] = b; });
+      } catch (e) { p = Promise.reject(e); }
+      p.catch(function () { self._loadElements(k); });
+    });
+  };
+
+  HitSfx.prototype._loadElements = function (only) {
+    var self = this;
+    if (!w.Audio) { this.on = false; return; }      // 连 <audio> 都没有就别硬撑
+    (only ? [only] : SFX_LOAD).forEach(function (k) {
+      if (self.el[k].length || self.buf[k]) return;
+      for (var i = 0; i < 4; i++) {                 // 小池子，连打不互相掐断
+        try {
+          var a = new w.Audio(SFX_SRC[k]);
+          a.preload = 'auto';
+          a.volume = Math.max(0, Math.min(1, self.vol * SFX_GAIN[k] * 1.6));
+          self.el[k].push(a);
+        } catch (e) { return; }
+      }
+    });
+  };
+
+  // 必须在用户手势里调用：手机 WebView 的 AudioContext 不给手势就一直是 suspended
+  HitSfx.prototype.resume = function () {
+    var c = this._ensure();
+    if (!this._loading) this._load();
+    if (c && c.state === 'suspended') { try { c.resume(); } catch (e) {} }
+  };
+
+  HitSfx.prototype.play = function (val, type) {
+    var loud = val === 0 ? 1 : val === 1 ? 0.85 : 0.7;   // 判得越好越响一点
+    this._playName(SFX_BY_TYPE[type] || 'click', loud);
+  };
+
+  HitSfx.prototype._playName = function (name, loud) {
+    if (!this.on) return;
+    var c = this._ensure();
+    var b = this.buf[name];
+    if (c && b && c.state === 'running') {
+      var g = c.createGain();
+      g.gain.value = loud * SFX_GAIN[name];
+      var s = c.createBufferSource();
+      s.buffer = b;
+      s.connect(g); g.connect(this.out);
+      s.start(c.currentTime + 0.001);
+      return;
+    }
+    var pool = this.el[name];
+    for (var i = 0; i < pool.length; i++) {
+      var a = pool[i];
+      if (a.paused || a.ended || a.currentTime > 0) {
+        try {
+          a.currentTime = 0;
+          a.volume = Math.max(0, Math.min(1, this.vol * SFX_GAIN[name] * 1.6 * loud));
+          var p = a.play();
+          if (p && p.catch) p.catch(function () {});
+          return;
+        } catch (e) {}
+      }
+    }
+  };
+
+  // 长键中段：把 drag 淡入铺在底下，返回句柄，松手/到尾巴时收掉
+  HitSfx.prototype.startDrag = function (fade) {
+    if (!this.on) return null;
+    var c = this._ensure();
+    var b = this.buf.drag;
+    if (!c || !b || c.state !== 'running') { this._playName('drag', 0.9); return null; }
+    var t0 = c.currentTime + 0.001;
+    var g = c.createGain();
+    var s = c.createBufferSource();
+    s.buffer = b;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(SFX_HOLD_GAIN, t0 + (fade || 0.06));
+    s.connect(g); g.connect(this.out);
+    s.start(t0);
+    return { src: s, gain: g };
+  };
+
+  HitSfx.prototype.stopDrag = function (h) {
+    if (!h || !this.ctx) return;
+    var t = this.ctx.currentTime + 0.001;
+    try {
+      h.gain.gain.cancelScheduledValues(t);
+      h.gain.gain.setValueAtTime(h.gain.gain.value || SFX_HOLD_GAIN, t);
+      h.gain.gain.exponentialRampToValueAtTime(0.0005, t + 0.09);
+    } catch (e) {}
+    try { h.src.stop(t + 0.1); } catch (e) {}   // 淡出失败也得把声源关掉
+  };
+
+  // 全局只留一个 AudioContext，重开一局不会越开越多
+  var HITSFX = null;
+  function hitSfx() { if (!HITSFX) HITSFX = new HitSfx(); return HITSFX; }
 
   function Game(canvas, song, diffKey, opts) {
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
     this.song = song;
     this.diffKey = diffKey;
-    this.opts = Object.assign({ speed: 2, offset: 0, volume: 80 }, opts || {});
+    this.opts = Object.assign({ speed: 2, offset: 0, volume: 80, hitsound: true }, opts || {});
     this.chart = song.charts[diffKey];
     this.speed = this.opts.speed;
     this.travel = 2.35 / this.speed;      // seconds from spawn to judge line
@@ -38,7 +202,15 @@
     this.laneHeld = [];          // one flag per lane
     this.holdActive = [];        // one running hold per lane
     this.armT = [];              // when the lane was last pressed / freed by a hold
-    for (var li = 0; li < A.LANES; li++) { this.laneHeld.push(false); this.holdActive.push(null); this.armT.push(-1e9); }
+    this.protectNote = [];       // 判定保护：被这次早按"预定"的音符（每轨最多一个）
+    this.protectAt = [];         // 那次早按发生的时间
+    this.holdDrag = [];          // 长键中段的 drag 声句柄（每轨一个）
+    this.holdDragNext = [];      // 下一次补一层 drag 的时间
+    for (var li = 0; li < A.LANES; li++) {
+      this.laneHeld.push(false); this.holdActive.push(null); this.armT.push(-1e9);
+      this.protectNote.push(null); this.protectAt.push(0);
+      this.holdDrag.push(null); this.holdDragNext.push(1e9);
+    }
 
     this.lastNoteT = this.notes.length ? this.notes[this.notes.length - 1].t : 0;
     this.duration = song.duration || (this.lastNoteT + 2);
@@ -55,6 +227,11 @@
     this.audio = new A.Sound();
     this.audio.setVolume(this.opts.volume / 100);
     this.audio._offset = 0;
+
+    this.sfx = hitSfx();
+    this.sfx.setVolume(this.opts.volume / 100);
+    this.sfx.on = this.opts.hitsound !== false;
+    this.sfx.resume();          // 构造函数就发生在 START 的点击里：直接开始解码采样
 
     this.seq = 0;          // scan cursor for misses
     this.raf = 0;
@@ -157,6 +334,7 @@
       if (self._unlockedOnce) return;
       self._unlockedOnce = true;
       self.audio.unlock();
+      self.sfx.resume();
       w.removeEventListener('pointerdown', self._unlock, true);
       w.removeEventListener('touchstart', self._unlock, true);
       w.removeEventListener('keydown', self._unlock, true);
@@ -185,6 +363,8 @@
     this.valSum = 0; this.combo = 0; this.maxCombo = 0; this.score = 0;
     this.counts = { perfect: 0, great: 0, good: 0, miss: 0 };
     this.seq = 0; this.audioStarted = false;
+    this._dragStopAll();
+    for (var j = 0; j < A.LANES; j++) { this.protectNote[j] = null; this.protectAt[j] = 0; }
     this.particles.length = 0; this.rings.length = 0; this.judgeFx.length = 0;
     this.flashes = [];
     for (var i = 0; i < A.LANES; i++) this.flashes.push(0);
@@ -211,6 +391,7 @@
   Game.prototype.pause = function () {
     if (this.state !== 'play' && this.state !== 'preroll') return;
     this.state = 'paused';
+    this._dragStopAll();
     this.audio.pause();
   };
 
@@ -225,6 +406,7 @@
 
   /* ---------------- input ---------------- */
   Game.prototype.press = function (lane) {
+    this.sfx.resume();          // 这一下就是用户手势，顺手把 AudioContext 唤醒
     if (this.laneHeld[lane]) return;
     this.laneHeld[lane] = true;
     // the lane stays "armed" for a short while: a press slightly before the note,
@@ -242,23 +424,61 @@
       var dt = Math.abs(n.t - t);
       if (dt < bestDt) { bestDt = dt; best = n; }
     }
-    if (!best) return;
+    if (!best || bestDt > GOOD) {
+      // 判定保护：这一下没落在任何音符的判定窗里，但可能只比同轨下一个点击音符
+      // 早了一点点 —— 记住它，音符到线时照样接住（松手也有效）
+      this._protect(lane, t);
+      return;
+    }
 
     var val = bestDt <= PERFECT ? 0 : bestDt <= GREAT ? 1 : 2;
-    if (bestDt <= GOOD) {
-      this._judge(best, val);
-      // this press did its job: stop it from also vacuuming the next note
-      this.armT[lane] = -1e9;
-      if (best.type === 1) {
-        best.holding = true;
-        this.holdActive[lane] = best;
-      }
+    this._judge(best, val);
+    // this press did its job: stop it from also vacuuming the next note
+    this.armT[lane] = -1e9;
+    this.protectNote[lane] = null;
+    this.protectAt[lane] = 0;
+    if (best.type === 1) {
+      best.holding = true;
+      this.holdActive[lane] = best;
+      this._dragBody(lane);                     // 长键中段：drag 淡入铺底
+    }
+  };
+
+  // 长键中段的声音：drag 淡入铺一层，按久了每隔 0.85s 再叠一层（采样自己会衰减）
+  Game.prototype._dragBody = function (lane) {
+    if (this.holdDrag[lane]) this.sfx.stopDrag(this.holdDrag[lane]);
+    this.holdDrag[lane] = this.sfx.startDrag(0.06);
+    this.holdDragNext[lane] = (this.t || 0) + 0.85;
+  };
+
+  Game.prototype._dragStop = function (lane) {
+    if (this.holdDrag[lane]) { this.sfx.stopDrag(this.holdDrag[lane]); this.holdDrag[lane] = null; }
+    this.holdDragNext[lane] = 1e9;
+  };
+
+  Game.prototype._dragStopAll = function () {
+    for (var i = 0; i < A.LANES; i++) this._dragStop(i);
+  };
+
+  // 判定保护：给这次早按绑定同轨"下一个还没判的点击音符"（距离在 GOOD 窗外、
+  // PROTECT 窗内）。绑定之后松手也有效；同一次按键最多接住一个音。
+  Game.prototype._protect = function (lane, t) {
+    if (this.holdActive[lane]) return;          // 正在长按，交给长键逻辑
+    for (var i = this.seq; i < this.notes.length; i++) {
+      var n = this.notes[i];
+      if (n.t > t + PROTECT) break;
+      if (n.state !== 0 || n.lane !== lane || n.type === 1) continue;
+      if (n.t <= t + GOOD) continue;            // 已经在判定窗里，不该走到这儿
+      this.protectNote[lane] = n;
+      this.protectAt[lane] = t;
+      return;
     }
   };
 
   Game.prototype.release = function (lane) {
     this.laneHeld[lane] = false;
     this.armT[lane] = -1e9;
+    this._dragStop(lane);
     if (this.state !== 'play') return;
     var n = this.holdActive[lane];
     if (!n || !n.holding) return;
@@ -272,7 +492,7 @@
   };
 
   /* ---------------- judging ---------------- */
-  Game.prototype._judge = function (n, val) {
+  Game.prototype._judge = function (n, val, label) {
     if (n.state !== 0) return;
     n.state = 1;
     n.val = val;
@@ -284,11 +504,12 @@
       if (this.combo % 25 === 0) this.shake = Math.min(6, 2 + this.combo / 100);
     }
     var lane = n.lane;
+    if (val !== 3) this.sfx.play(val, n.type);
     this.flashes[lane] = 1;
     this.rings.push({ lane: lane, r: 0, life: 1 });
     this._burst(lane, val === 0 ? 10 : val === 1 ? 7 : 5);
     this.judgeFx.push({
-      text: ['PERFECT', 'GREAT', 'GOOD', 'MISS'][val],
+      text: label || ['PERFECT', 'GREAT', 'GOOD', 'MISS'][val],
       color: ['#ffffff', '#c4b5fd', '#93c5fd', '#fda4af'][val],
       life: 1
     });
@@ -315,6 +536,7 @@
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.comboPop = 1;
+    this.sfx.play(val, 0);          // 长键收尾来一声 click
     this.rings.push({ lane: n.lane, r: 0, life: 1 });
     this._burst(n.lane, 8);
     this._emitScore();
@@ -401,19 +623,38 @@
       var n = this.notes[this.seq];
       if (n.state === 0) {
         this._miss(n);
-        if (this.holdActive[n.lane] === n) this.holdActive[n.lane] = null;
+        if (this.holdActive[n.lane] === n) { this.holdActive[n.lane] = null; this._dragStop(n.lane); }
       }
       this.seq++;
     }
     // hold completion (per lane)
     for (var li = 0; li < A.LANES; li++) {
       var ha = this.holdActive[li];
-      if (ha && ha.holding && t >= ha.t + ha.dur) {
-        ha.holding = false;
-        this._finishHold(ha);
-        this.holdActive[li] = null;
-        // the finger is still down: let it roll into the next note of the lane
-        this.armT[li] = t;
+      if (ha && ha.holding) {
+        if (t >= this.holdDragNext[li]) this._dragBody(li);   // 中段一直有 drag 垫着
+        if (t >= ha.t + ha.dur) {
+          ha.holding = false;
+          this._finishHold(ha);
+          this.holdActive[li] = null;
+          this._dragStop(li);
+          // the finger is still down: let it roll into the next note of the lane
+          this.armT[li] = t;
+        }
+      } else if (this.holdDrag[li]) {
+        this._dragStop(li);
+      }
+    }
+
+    // 判定保护：早按过的音符到线时照样接住，松手也算（记 GOOD，连击不断）
+    for (li = 0; li < A.LANES; li++) {
+      var prn = this.protectNote[li];
+      if (!prn) continue;
+      if (prn.state !== 0) { this.protectNote[li] = null; continue; }
+      if (this.laneHeld[li]) continue;                 // 还按着：交给下面的"按住接上"（记 GREAT）
+      if (t - this.protectAt[li] > PROTECT + 0.25) { this.protectNote[li] = null; continue; }
+      if (prn.t <= t + GOOD) {
+        this.protectNote[li] = null;
+        this._judge(prn, 2, 'GOOD');
       }
     }
 
@@ -458,6 +699,7 @@
 
   Game.prototype._end = function () {
     this.state = 'ended';
+    this._dragStopAll();
     this.audio.pause();
     var acc = this.totalUnits ? this.valSum / this.totalUnits : 0;
     this.onEnd({
@@ -761,5 +1003,6 @@
   }
 
   A.Game = Game;
+  A.HitSfx = HitSfx;
 
 })(window);

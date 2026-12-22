@@ -26,8 +26,8 @@
 
   /* ---------------- version / release info ---------------- */
   // keep VERSION / VERSION_CODE in sync with unpackage/.../www/manifest.json (version.name / version.code)
-  A.VERSION = '1.0.2';
-  A.VERSION_CODE = 102;
+  A.VERSION = '1.1.0';
+  A.VERSION_CODE = 110;
   A.SITE = 'https://kibrel.github.io/angelox/';
   A.VERSION_URL = 'https://kibrel.github.io/angelox/version';
 
@@ -48,7 +48,7 @@
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
   }
 
-  var DEF_SETTINGS = { offset: 0, speed: 2, volume: 80 };
+  var DEF_SETTINGS = { offset: 0, speed: 2, volume: 80, hitsound: 1, keys: 2 };
 
   A.settings = Object.assign({}, DEF_SETTINGS, read(KEY.settings, {}));
   A.saveSettings = function () { write(KEY.settings, A.settings); };
@@ -255,13 +255,44 @@
     } catch (e) {}
   };
 
-  /* ---------------- lanes / keys ---------------- */
-  A.LANES = 2;
-  A.KEYS = ['ArrowLeft', 'ArrowRight'];
-  A.KEY_LABELS = ['←', '→'];
-  // primary bindings are the arrow keys; D / F stay as a legacy alias so old
-  // muscle memory still works. Touch works on phones (pointer events).
-  A.KEY_ALIAS = { ArrowLeft: 0, ArrowRight: 1, KeyD: 0, KeyF: 1 };
+  /* ---------------- lanes / keys (2K / 4K) ---------------- */
+  // Both layouts live in one table; A.setKeyMode() swaps the shared constants that
+  // the game, the editor and the canvas renderers read. Charts always keep their
+  // raw lane index (0..3) and A.foldNotes() folds 4 lanes down to 2 when needed,
+  // so switching back and forth never destroys a chart.
+  A.LANE_SET = {
+    2: {
+      keys: ['ArrowLeft', 'ArrowRight'],
+      labels: ['←', '→'],
+      alias: { ArrowLeft: 0, ArrowRight: 1, KeyD: 0, KeyF: 1 },
+      colors: ['#7dd3fc', '#f472b6'],
+      rgb: [[125, 211, 252], [244, 114, 182]]
+    },
+    4: {
+      keys: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'],
+      labels: ['D', 'F', 'J', 'K'],
+      alias: {
+        KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3,
+        ArrowLeft: 0, ArrowDown: 1, ArrowUp: 2, ArrowRight: 3
+      },
+      colors: ['#7dd3fc', '#a78bfa', '#f472b6', '#fbbf24'],
+      rgb: [[125, 211, 252], [167, 139, 250], [244, 114, 182], [251, 191, 36]]
+    }
+  };
+  A.KEY_MODE = 2;
+  A.setKeyMode = function (mode) {
+    var m = +mode === 4 ? 4 : 2;
+    var set = A.LANE_SET[m];
+    A.KEY_MODE = m;
+    A.LANES = set.keys.length;
+    A.KEYS = set.keys.slice();
+    A.KEY_LABELS = set.labels.slice();
+    A.KEY_ALIAS = Object.assign({}, set.alias);
+    A.LANE_COLORS = set.colors.slice();
+    A.LANE_COLORS_RGB = set.rgb.map(function (c) { return c.slice(); });
+    return A.KEY_MODE;
+  };
+  A.setKeyMode(A.settings.keys);
   A.laneOfKey = function (code) {
     var l = A.KEY_ALIAS[code];
     return l === undefined ? -1 : l;
@@ -285,9 +316,6 @@
     });
     return out;
   };
-
-  A.LANE_COLORS = ['#7dd3fc', '#f472b6'];
-  A.LANE_COLORS_RGB = [[125, 211, 252], [244, 114, 182]];
 
   A.rankOf = function (acc) {
     if (acc >= 0.98) return 'S';

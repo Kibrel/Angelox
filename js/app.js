@@ -75,7 +75,7 @@
     var list = A.$('#song-list');
     list.innerHTML = '';
     A.BUILTIN.forEach(function (song) { list.appendChild(songCard(song)); });
-    A.$('#select-sub').textContent = A.BUILTIN.length + ' tracks · 2 keys · ' + A.getCharts().length + ' custom';
+    A.$('#select-sub').textContent = A.BUILTIN.length + ' tracks · ' + A.KEY_MODE + ' keys · ' + A.getCharts().length + ' custom';
     if (!UI.song) selectSong(A.BUILTIN[0]);
     else {
       var card = A.$('.song-card[data-id="' + UI.song.id + '"]');
@@ -156,10 +156,12 @@
         '<div class="ci-actions">' +
         '<button data-act="play">试玩</button>' +
         '<button data-act="edit">编辑</button>' +
+        '<button data-act="export">导出</button>' +
         '<button data-act="del" class="ci-del">删除</button>' +
         '</div>';
       item.querySelector('[data-act="play"]').addEventListener('click', function () { playCustom(c); });
       item.querySelector('[data-act="edit"]').addEventListener('click', function () { editCustom(c); });
+      item.querySelector('[data-act="export"]').addEventListener('click', function () { exportCustom(c); });
       item.querySelector('[data-act="del"]').addEventListener('click', function () {
         A.modal({
           title: '删除谱面', body: '“' + esc(c.title) + '”将被删除，无法恢复。', okText: '删除',
@@ -213,6 +215,70 @@
     });
   }
 
+  /* ---------------- chart import / export ---------------- */
+  function exportCustom(chart) {
+    if (!chart) return;
+    A.toast('正在打包谱面…');
+    A.IO.exportChart(chart).then(function (r) {
+      if (r.path) A.toast('已导出到 ' + r.path);
+      else A.toast('已导出 ' + r.name);
+    }).catch(function (e) {
+      A.toast('导出失败：' + (e && e.message ? e.message : '未知错误'));
+    });
+  }
+
+  function importChartFile(file) {
+    if (!file) return;
+    A.toast('正在解析谱面…');
+    A.IO.importFile(file).then(function (res) {
+      if (res.warnings && res.warnings.length) A.toast(res.warnings[0]);
+
+      var commit = function (id) {
+        var chart = {
+          id: id,
+          title: res.title,
+          artist: res.artist,
+          diff: res.diff,
+          level: res.level,
+          bpm: res.bpm,
+          duration: res.duration,
+          notes: res.notes,
+          audio: res.builtinAudio ? { type: 'builtin', id: res.builtinAudio } : null
+        };
+        var done = function () {
+          A.saveChart(chart);
+          renderMyCharts();
+          refreshHomeStats();
+          A.toast('已导入“' + chart.title + '” · ' + chart.notes.length + ' 音符');
+        };
+        if (res.audio && res.audio.blob) {
+          var aid = 'au_' + A.uid();
+          A.putAudio(aid, res.audio.blob).then(function () {
+            chart.audio = { type: 'custom', id: aid };
+            done();
+          }).catch(function () { done(); });
+        } else done();
+      };
+
+      var same = A.getCharts().filter(function (c) {
+        return c.title === res.title && (c.diff || 'hard') === res.diff;
+      })[0];
+
+      if (same) {
+        A.modal({
+          title: '已存在同名谱面',
+          body: '“' + esc(res.title) + '”（' + res.diff.toUpperCase() + ' ' + res.level + '）已经在列表里了。',
+          okText: '覆盖它',
+          cancelText: '存为副本',
+          onOk: function () { commit(same.id); },
+          onCancel: function () { commit(A.uid()); }
+        });
+      } else commit(A.uid());
+    }).catch(function (e) {
+      A.toast('导入失败：' + (e && e.message ? e.message : '文件无法识别'));
+    });
+  }
+
   /* ---------------- game flow ---------------- */
   function startGame(song, diffKey, isCustom) {
     var chart = song.charts[diffKey];
@@ -227,6 +293,7 @@
       speed: A.settings.speed,
       offset: A.settings.offset,
       volume: A.settings.volume,
+      hitsound: !!+A.settings.hitsound,
       autoStart: true,
       onScore: function (st) {
         A.$('#hud-score').textContent = A.padScore(st.score);
@@ -385,6 +452,39 @@
     vo.addEventListener('input', function () {
       s.volume = +vo.value; vov.textContent = s.volume + '%'; A.saveSettings();
     });
+
+    var hs = A.$('#set-hitsound');
+    if (hs) {
+      var paintHs = function () { hs.textContent = +s.hitsound ? '开' : '关'; };
+      paintHs();
+      hs.addEventListener('click', function () {
+        s.hitsound = +s.hitsound ? 0 : 1; paintHs(); A.saveSettings();
+      });
+    }
+
+    var kk = A.$('#set-keys'), kks = A.$('#set-keys-sub');
+    if (kk) {
+      var paintKeys = function () {
+        kk.textContent = A.KEY_MODE + 'K';
+        if (kks) {
+          kks.textContent = A.KEY_MODE === 4
+            ? 'D / F / J / K　手机上直接点按四条轨道'
+            : '← / →（D / F 也行）　手机上直接点按左右轨道';
+        }
+      };
+      paintKeys();
+      kk.addEventListener('click', function () {
+        var mode = A.KEY_MODE === 4 ? 2 : 4;
+        s.keys = mode;
+        A.setKeyMode(mode);
+        A.saveSettings();
+        paintKeys();
+        if (UI.editor) UI.editor.refreshKeys();
+        var sel = A.$('#select-sub');
+        if (sel) sel.textContent = A.BUILTIN.length + ' tracks · ' + A.KEY_MODE + ' keys · ' + A.getCharts().length + ' custom';
+        A.toast(mode === 4 ? '已切到 4K · D F J K' : '已切到 2K · ← →');
+      });
+    }
 
     A.$('#set-reset').addEventListener('click', function () {
       A.modal({
@@ -609,13 +709,15 @@
         title: 'Angelox',
         body:
           '作者 Kibrel Heart；<br>' +
-          '<span style="color:#8f99c3">操作：← / → 方向键（或 D / F），手机上直接点按左/右轨道；长条音符要按住到尾巴。</span>' +
+          '<span style="color:#8f99c3">操作：2K 用 ← / →（或 D / F），4K 用 D / F / J / K；手机上直接点按轨道；长条音符要按住到尾巴。键位数在设置里切换。</span>' +
+          '<br><span style="color:#8f99c3">判定保护：按早了一点点（0.16–0.30 秒）也算数，音符到线时照记 GOOD，连击不断。</span>' +
           '<br><span style="color:#6f789e;font-size:12px">版本 v' + A.VERSION + '</span>',
         hideCancel: true, okText: '我悟了'
       });
     });
     A.$('#select-new').addEventListener('click', newChart);
     A.$('#charts-new').addEventListener('click', newChart);
+    A.$('#charts-import').addEventListener('click', function () { A.$('#file-chart').click(); });
 
     A.$$('[data-back]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -689,6 +791,11 @@
       reader.readAsText(f);
     });
     A.$('#ed-json').addEventListener('click', function () { A.$('#file-json').click(); });
+    A.$('#file-chart').addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) importChartFile(f);
+    });
 
     // pause with esc
     w.addEventListener('keydown', function (e) {

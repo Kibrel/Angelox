@@ -47,7 +47,7 @@
           <div class="stat"><span id="foot-charts">0</span><label>自制谱</label></div>
         </div>
 
-        <div class="app-version" id="app-version">v1.0.2</div>
+        <div class="app-version" id="app-version">v1.1.0</div>
       </div>
     </section>
 
@@ -100,6 +100,9 @@
           <h2>自制谱面</h2>
           <span id="charts-sub">录制 / 编辑 / 试玩</span>
         </div>
+        <button class="icon-btn" id="charts-import" aria-label="导入谱面">
+          <svg viewBox="0 0 24 24"><path d="M12 16V4M8 8l4-4 4 4M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
         <button class="icon-btn" id="charts-new" aria-label="新建">
           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </button>
@@ -138,8 +141,12 @@
           <input type="range" id="set-vol" min="0" max="100" step="5" value="80">
         </div>
         <div class="setting glass row">
-          <div><b>键位</b><small>← / →　手机上直接点按左右轨道</small></div>
-          <span class="keys">← →</span>
+          <div><b>打击音效</b><small>命中时来一声清脆的「嗒」，手感同 Phira</small></div>
+          <button class="btn btn-chip" id="set-hitsound">开</button>
+        </div>
+        <div class="setting glass row">
+          <div><b>键位数</b><small id="set-keys-sub">← / →（D / F 也行）　手机上直接点按左右轨道</small></div>
+          <button class="btn btn-chip" id="set-keys">2K</button>
         </div>
         <div class="setting glass row">
           <div><b>重置数据</b><small>清除成绩与自制谱面</small></div>
@@ -156,7 +163,7 @@
         </button>
         <div class="head-title">
           <h2 id="ed-title">新建谱面</h2>
-          <span id="ed-sub">跟随音乐敲击 2 个轨道</span>
+          <span id="ed-sub">跟随音乐敲击轨道</span>
         </div>
         <button class="icon-btn" id="ed-save" aria-label="保存">
           <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -172,7 +179,7 @@
 
       <div class="ed-stage">
         <canvas id="ed-canvas"></canvas>
-        <div class="ed-hint" id="ed-hint">按 ▶ 播放音乐，跟着节奏敲击下方 2 个轨道（长按 = 长条音符）</div>
+        <div class="ed-hint" id="ed-hint">按 ▶ 播放音乐，跟着节奏敲击下方轨道（长按 = 长条音符）</div>
       </div>
 
       <div class="ed-transport glass">
@@ -278,12 +285,14 @@
 
   <input type="file" id="file-audio" accept="audio/*" hidden>
   <input type="file" id="file-json" accept=".json,application/json" hidden>
+  <input type="file" id="file-chart" accept=".angelox,.json,.zip,application/zip,application/x-zip-compressed,application/json" hidden>
 </div>
 
 <script src="js/charts.builtin.js"></script>
 <script src="js/core.js"></script>
 <script src="js/game.js"></script>
 <script src="js/editor.js"></script>
+<script src="js/chartio.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

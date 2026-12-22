@@ -42,12 +42,46 @@
     this.audio._offset = 0;
 
     this.viewStart = 0;
+    this.buildPads();
     this._bind();
     this._resize();
     this._loop();
   }
 
   /* ---------------- setup ---------------- */
+  // Lane pads follow A.LANES: 2 pads for 2K, 4 pads for 4K. Rebuilt from scratch so
+  // pointer listeners always match the current lane index.
+  Editor.prototype.buildPads = function () {
+    var box = A.$('#ed-pads');
+    if (!box) return;
+    var self = this;
+    box.className = 'ed-pads' + (A.LANES > 2 ? ' is-4k' : '');
+    box.innerHTML = '';
+    A.KEY_LABELS.forEach(function (label, lane) {
+      var pad = document.createElement('div');
+      pad.className = 'ed-pad';
+      pad.dataset.lane = lane;
+      pad.innerHTML = '<span>' + label + '</span>';
+      pad.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        pad.classList.add('is-down');
+        try { pad.setPointerCapture(e.pointerId); } catch (err) {}
+        self.padDown(lane);
+      });
+      pad.addEventListener('pointerup', function () { pad.classList.remove('is-down'); self.padUp(lane); });
+      pad.addEventListener('pointercancel', function () { pad.classList.remove('is-down'); self.padUp(lane); });
+      box.appendChild(pad);
+    });
+  };
+
+  // called when the 2K / 4K setting changes while the editor is alive
+  Editor.prototype.refreshKeys = function () {
+    this.pads = {};
+    this.buildPads();
+    this._resize();
+    this._refresh();
+  };
+
   Editor.prototype.setLibrary = function () {
     var self = this;
     var sel = this.songSel;
@@ -73,7 +107,7 @@
     this.notes = []; this.history = []; this.selected = -1;
     this.cursor = 0; this.viewStart = 0; this.duration = 0;
     this.titleEl.textContent = '新建谱面';
-    this.subEl.textContent = '跟随音乐敲击 2 个轨道';
+    this.subEl.textContent = '跟随音乐敲击 ' + A.LANES + ' 个轨道';
     this.hint.classList.remove('is-hidden');
     this._refresh();
 
@@ -162,27 +196,11 @@
 
     A.$('#ed-import').addEventListener('click', function () { A.$('#file-audio').click(); });
 
-    // pads
-    A.$$('.ed-pad').forEach(function (pad) {
-      var lane = +pad.dataset.lane;
-      pad.addEventListener('pointerdown', function (e) {
-        e.preventDefault();
-        pad.classList.add('is-down');
-        try { pad.setPointerCapture(e.pointerId); } catch (err) {}
-        self.padDown(lane);
-      });
-      pad.addEventListener('pointerup', function () { pad.classList.remove('is-down'); self.padUp(lane); });
-      pad.addEventListener('pointercancel', function () { pad.classList.remove('is-down'); self.padUp(lane); });
-    });
-
-    // keyboard for pads
-    var lanes = {};
-    A.KEYS.forEach(function (code, i) { lanes[code] = i; });
-    Object.keys(A.KEY_ALIAS).forEach(function (code) { lanes[code] = A.KEY_ALIAS[code]; });
+    // keyboard for pads (lane lookup stays live so a 2K <-> 4K switch just works)
     this._kd = function (e) {
       if (!A.$('#screen-editor').classList.contains('is-active')) return;
-      var l = lanes[e.code];
-      if (l == undefined) return;
+      var l = A.laneOfKey(e.code);
+      if (l < 0) return;
       e.preventDefault();
       if (e.repeat) return;
       var pad = A.$('.ed-pad[data-lane="' + l + '"]');
@@ -190,8 +208,8 @@
       self.padDown(l);
     };
     this._ku = function (e) {
-      var l = lanes[e.code];
-      if (l == undefined) return;
+      var l = A.laneOfKey(e.code);
+      if (l < 0) return;
       var pad = A.$('.ed-pad[data-lane="' + l + '"]');
       if (pad) pad.classList.remove('is-down');
       self.padUp(l);
