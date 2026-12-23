@@ -1,11 +1,11 @@
-# Audio-driven 2K chart generator.
+# Audio-driven 4K chart generator.
 #
 # Some songs ship with a MIDI that is a different arrangement and cannot be time
 # aligned to the recording (chroma correlation stays at the noise floor). For
 # those, the chart is read straight off the audio: hits come from spectral flux,
-# a hit that fires both halves of the spectrum becomes a double note, everything
-# else is placed left/right by how bright the hit is, and holds are the hits that
-# then sit alone in their lane for a while.
+# a hit that fires both halves of the spectrum becomes an outer double note,
+# everything else is placed on one of four columns by how bright the hit is, and
+# holds are the hits that then sit alone in their lane for a while.
 import os, subprocess, tempfile, wave
 import numpy as np
 
@@ -104,37 +104,53 @@ def chart(a, cfg, dur, hold_thresh, hold_share, seed=0):
     strength = a['strength'] / (np.percentile(a['strength'], 90) + 1e-9)
 
     # a hit that fires both halves of the spectrum is a double note (hard only);
-    # the rest get a balanced split by brightness
+    # the rest get a column from their brightness quartile
     single = [not (cfg['maxchord'] > 1 and nl[n] > 0.75 and nh[n] > 0.75)
               for n in range(len(times))]
     vals = np.array([bright[n] for n in range(len(times)) if single[n]])
-    split = float(np.median(vals)) if len(vals) else 0.0
+    LANES = 4
+    cuts = ([float(np.percentile(vals, 25)), float(np.percentile(vals, 50)),
+             float(np.percentile(vals, 75))] if len(vals) else [0.0, 0.0, 0.0])
+
+    def lane_of(v):
+        return int(min(LANES - 1, sum(1 for c in cuts if v >= c)))
 
     ev, last_at = [], -1e9
+    chord_flip, last_chord_at = 0, -1e9
+    PAIRS = [(0, 3), (1, 2)]
     for n, at in enumerate(times):
         if at - last_at < cfg['gap']:
             continue
         last_at = at
-        if not single[n]:
-            ev.append(dict(at=at, lane=0, chord=True, strength=strength[n]))
-            ev.append(dict(at=at, lane=1, chord=True, strength=strength[n]))
+        if not single[n] and at - last_chord_at >= 0.8:
+            pair = PAIRS[chord_flip]
+            ev.append(dict(at=at, lane=pair[0], chord=True, strength=strength[n]))
+            ev.append(dict(at=at, lane=pair[1], chord=True, strength=strength[n]))
+            chord_flip ^= 1
+            last_chord_at = at
         else:
-            ev.append(dict(at=at, lane=1 if bright[n] >= split else 0,
+            ev.append(dict(at=at, lane=lane_of(bright[n]),
                            chord=False, strength=strength[n]))
 
     ev = [e for e in ev if 0.3 <= e['at'] <= dur - 1.4]
 
-    # per-lane spacing, with a lane flip when the preferred side is still busy
-    lane_free = [0.0, 0.0]
+    # per-lane spacing; a note whose column is still busy moves to the closest
+    # free column instead of being thrown away
+    lane_free = [0.0] * LANES
     run, last_lane = 0, -1
     seq = []
     for e in ev:
         at, lane = e['at'], e['lane']
+        if e['chord']:
+            # the partner column is the mirrored one (0<->3, 1<->2)
+            if at < lane_free[lane] or at < lane_free[3 - lane]:
+                e = dict(e, chord=False)          # 对方手也忙：收成单音
         if at < lane_free[lane]:
-            if e['chord']:
-                continue
-            alt = 1 - lane
-            if at < lane_free[alt]:
+            order = sorted(range(LANES), key=lambda l: (abs(l - lane), l))
+            if run >= 2 and last_lane >= 0:
+                order = [l for l in order if l != last_lane] + [last_lane]
+            alt = next((l for l in order if at >= lane_free[l]), None)
+            if alt is None:
                 continue
             e = dict(e, lane=alt)
             lane = alt

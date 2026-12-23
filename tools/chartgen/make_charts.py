@@ -1,13 +1,13 @@
 # Generate rhythm-game charts from MIDI notes warped onto the MP3 timeline.
-# 2-key fixed-lane (2K) output: lane 0 = lower half of the melody, lane 1 = upper
-# half, one note per onset, sustained notes become holds whenever the lane stays
-# free for their length.
+# 4-key fixed-lane (4K) output: the pitch range is cut into quartiles, low notes
+# land on the left column and high notes on the right, sustained notes become
+# holds whenever the lane stays free for their length.
 import json, os, sys, math
 sys.path.insert(0, os.path.dirname(__file__))
 from midi_parse import build
 import paths as P
 
-LANES = 2
+LANES = 4
 
 HERE = os.path.dirname(__file__)
 WARP = json.load(open(os.path.join(HERE, 'warp.json'), encoding='utf-8'))
@@ -100,8 +100,6 @@ def chart_for(notes, dur, diff, hold_thresh=None):
     cfg = DIFF[diff]
     hs = cfg['hold'] if hold_thresh is None else hold_thresh
     groups = group_chords(notes)
-    ps = sorted(n['p'] for n in notes)
-    split = ps[len(ps) // 2]          # pitch median: lower half left, upper half right
     wf = warp_fn(SONGS_CUR['id'])
 
     # 1. onsets on the audio timeline; hard keeps a second note for real chords
@@ -126,34 +124,69 @@ def chart_for(notes, dur, diff, hold_thresh=None):
 
     events = [e for e in events if 0.3 <= e[0]['at'] <= dur - 1.2]
 
-    # 2. fixed lanes: a chord puts its low note left and its high note right,
-    #    anything else follows the pitch split (with a jump out of lane jacks)
+    # column by pitch rank over the notes this difficulty keeps: the melody's
+    # lowest pitch sits on the left column, the highest on the right. Ranks are
+    # handed out per occurrence, so a pitch repeated ten times still walks across
+    # the four columns instead of jamming one of them.
+    ps = sorted(n['p'] for ev in events for n in ev)
+    total = max(1, len(ps))
+    buckets = {}
+    for i, p in enumerate(ps):
+        buckets.setdefault(p, []).append(i)
+    used = {}
+
+    def lane_of(p):
+        lst = buckets.get(p)
+        if not lst:
+            return 0
+        k = used.get(p, 0)
+        used[p] = k + 1
+        rank = lst[min(k, len(lst) - 1)]
+        return min(LANES - 1, LANES * rank // total)
+
+    # 2. lanes: a chord puts its low note on the outer left column and its high
+    #    note on the outer right one (inner columns for close intervals, and the
+    #    pairs alternate so one hand is not hammered all song);
+    #    single notes follow the pitch quartiles and step off a lane that just
+    #    fired twice, so nothing turns into a lane jack
     lane_free = [0.0] * LANES
     seq = []
     run, last_lane = 0, -1
     prev_at, prev_chord = -1e9, False
+    chord_flip, last_chord_at = 0, -1e9
+    PAIRS = [(0, 3), (1, 2)]
     for ev in events:
         at = ev[0]['at']
-        base = 0 if ev[0]['p'] < split else 1
-        chord = len(ev) > 1 and at - prev_at >= 0.26 and not prev_chord
+        # the loudest note carries the melody; that pitch decides the column when
+        # the chord cannot be played (both hands busy, or too close to the last)
+        loud = max(ev, key=lambda n: (n['v'], n['p']))
+        base = lane_of(loud['p'])
+        # a chord is an accent, not the default: at most one every 0.6s
+        chord = (len(ev) > 1 and at - prev_at >= 0.26 and not prev_chord
+                 and at - last_chord_at >= 0.9)
 
         placed = []
         if chord:
-            for lane, n in ((0, ev[0]), (1, ev[-1])):
-                if at >= lane_free[lane]:
-                    placed.append((lane, n))
+            lo, hi = ev[0], ev[-1]
+            pairs = [PAIRS[chord_flip], PAIRS[chord_flip ^ 1]]
+            for pair in pairs:
+                if at >= lane_free[pair[0]] and at >= lane_free[pair[1]]:
+                    placed = [(pair[0], lo), (pair[1], hi)]
+                    chord_flip ^= 1
+                    last_chord_at = at
+                    break
         if not placed:
-            alt = [l for l in range(LANES) if l != base]
+            order = sorted(range(LANES), key=lambda l: (abs(l - base), l))
+            if run >= 2 and last_lane >= 0:
+                order = [l for l in order if l != last_lane] + [last_lane]
             lane = None
-            if run >= 2 and alt and at >= lane_free[alt[0]]:
-                lane = alt[0]                     # no third identical tap in a row
-            elif at >= lane_free[base]:
-                lane = base
-            elif alt and at >= lane_free[alt[0]]:
-                lane = alt[0]
+            for l in order:
+                if at >= lane_free[l]:
+                    lane = l
+                    break
             if lane is None:
                 continue
-            placed = [(lane, ev[0])]
+            placed = [(lane, loud)]
 
         for lane, n in placed:
             lane_free[lane] = at + cfg['lane_gap']

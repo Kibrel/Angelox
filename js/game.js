@@ -18,9 +18,8 @@
   var SFX_SRC = { click: 'assets/sfx/click.ogg', drag: 'assets/sfx/drag.ogg' };
   var SFX_GAIN = { click: 0.34, drag: 0.62 };   // 采样本身已经录得很满，先压下来
   var SFX_HOLD_GAIN = 0.45;                      // 长键中段铺底的 drag 音量
-  // 单次打击用哪一声：点击音符、长键的"头"和"尾"都是 click；
-  // 长键按住的那段（中段）才铺 drag
-  var SFX_BY_TYPE = { 0: 'click', 1: 'click' };
+  // 单次打击用哪一声：点击音符是 click；长键整体（头、尾、中段）都是 drag
+  var SFX_BY_TYPE = { 0: 'click', 1: 'drag' };
   var SFX_LOAD = ['click', 'drag'];
 
   function HitSfx() {
@@ -536,7 +535,7 @@
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.comboPop = 1;
-    this.sfx.play(val, 0);          // 长键收尾来一声 click
+    this.sfx.play(val, n.type);      // 长键收尾也是 drag
     this.rings.push({ lane: n.lane, r: 0, life: 1 });
     this._burst(n.lane, 8);
     this._emitScore();
@@ -637,8 +636,9 @@
           this._finishHold(ha);
           this.holdActive[li] = null;
           this._dragStop(li);
-          // the finger is still down: let it roll into the next note of the lane
-          this.armT[li] = t;
+          // 长条收完就清掉"按住接力"：手指还按着也不再自动吃同轨下一个音符，
+          // 否则紧跟长条后面的点击会被无输入地判成 GREAT（误判）
+          this.armT[li] = -1e9;
         }
       } else if (this.holdDrag[li]) {
         this._dragStop(li);
@@ -658,15 +658,15 @@
       }
     }
 
-    // a lane that is already held (pressed a bit early, or still down after a
-    // hold) picks notes up as they reach the line instead of silently missing
+    // a lane that was pressed slightly early picks the note up when it actually
+    // reaches the line (not up to GOOD seconds before it)
     for (li = 0; li < A.LANES; li++) {
       if (!this.laneHeld[li] || this.holdActive[li]) continue;
       if (t - this.armT[li] > 0.32) continue;
       var pick = null;
       for (var k = this.seq; k < this.notes.length; k++) {
         var pn = this.notes[k];
-        if (pn.t > t + GOOD) break;
+        if (pn.t > t + 0.02) break;
         if (pn.state === 0 && pn.lane === li) { pick = pn; break; }
       }
       if (!pick) continue;

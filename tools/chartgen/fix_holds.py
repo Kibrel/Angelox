@@ -6,7 +6,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import paths as P
 
-LANES = 2
+LANES = 4
 MIN_HOLD = 0.24      # a hold trimmed below this is not worth keeping
 AIR = 0.10           # clear space after a hold / between two taps
 
@@ -19,9 +19,12 @@ for sid, c in charts.items():
         out = []
         lane_idx = [-1] * LANES
         lane_free = [-1e9] * LANES
+        per_time = {}
         for t_ms, lane, typ, hold in rows:
             lane = max(0, min(LANES - 1, int(lane)))
             t = t_ms / 1000.0
+            if per_time.get(t_ms, 0) >= 2:                  # four-key charts stop at a double
+                continue
             h = (max(0, int(hold)) / 1000.0) if typ else 0.0
             if t < lane_free[lane]:
                 prev = out[lane_idx[lane]] if lane_idx[lane] >= 0 else None
@@ -36,6 +39,7 @@ for sid, c in charts.items():
                     continue                                # two taps too close
             h_ms = min(int(round(h * 1000)), max(0, dur_ms - t_ms)) if typ else 0
             out.append([t_ms, lane, 1 if h_ms > 0 else 0, h_ms])
+            per_time[t_ms] = per_time.get(t_ms, 0) + 1
             lane_idx[lane] = len(out) - 1
             lane_free[lane] = t + (h_ms / 1000.0 + AIR if h_ms else AIR)
         out.sort(key=lambda r: (r[0], r[1]))

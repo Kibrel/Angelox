@@ -26,8 +26,8 @@
 
   /* ---------------- version / release info ---------------- */
   // keep VERSION / VERSION_CODE in sync with unpackage/.../www/manifest.json (version.name / version.code)
-  A.VERSION = '1.1.0';
-  A.VERSION_CODE = 110;
+  A.VERSION = '1.1.1';
+  A.VERSION_CODE = 111;
   A.SITE = 'https://kibrel.github.io/Angelox/';
   A.VERSION_URL = 'https://kibrel.github.io/Angelox/version';
 
@@ -48,7 +48,7 @@
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
   }
 
-  var DEF_SETTINGS = { offset: 0, speed: 2, volume: 80, hitsound: 1, keys: 2 };
+  var DEF_SETTINGS = { offset: 0, speed: 2, volume: 80, hitsound: 1, keys: 4 };
 
   A.settings = Object.assign({}, DEF_SETTINGS, read(KEY.settings, {}));
   A.saveSettings = function () { write(KEY.settings, A.settings); };
@@ -279,7 +279,7 @@
       rgb: [[125, 211, 252], [167, 139, 250], [244, 114, 182], [251, 191, 36]]
     }
   };
-  A.KEY_MODE = 2;
+  A.KEY_MODE = 4;
   A.setKeyMode = function (mode) {
     var m = +mode === 4 ? 4 : 2;
     var set = A.LANE_SET[m];
