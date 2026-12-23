@@ -51,7 +51,7 @@
           <div class="stat"><span id="foot-charts">0</span><label>自制谱</label></div>
         </div>
 
-        <div class="app-version" id="app-version">v1.1.3</div>
+        <div class="app-version" id="app-version">v1.1.4</div>
       </div>
     </section>
 
@@ -222,7 +222,10 @@
     <!-- ================= RESULT ================= -->
     <section class="screen" id="screen-result">
       <div class="result-wrap">
-        <div class="rank-badge" id="rank-badge"><span id="rank-letter">S</span></div>
+        <div class="rank-wrap">
+          <div class="rank-badge" id="rank-badge"><span id="rank-letter">S</span></div>
+          <div class="fc-flare" id="fc-flare" aria-hidden="true"><i class="fc-halo"></i><i class="fc-ring"></i><i class="fc-ring d2"></i></div>
+        </div>
         <h2 class="result-title" id="result-title">—</h2>
         <p class="result-sub" id="result-sub">—</p>
         <div class="score-big"><b id="result-score">000000</b><label>SCORE</label></div>
@@ -233,6 +236,7 @@
           <div><b id="res-miss">0</b><label>MISS</label></div>
         </div>
         <div class="result-meta">
+          <span class="fc-chip" id="result-fc">FULL COMBO</span>
           <span>准确率 <b id="res-acc">0%</b></span>
           <span>最大连击 <b id="res-combo">0</b></span>
           <span>流速 <b id="res-speed">2.0</b></span>

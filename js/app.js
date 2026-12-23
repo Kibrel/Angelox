@@ -328,6 +328,27 @@
     tick();
   }
 
+  // full combo = not a single miss; an empty chart (nothing judged) never counts
+  function renderFc(on) {
+    var wrap = A.$('.result-wrap');
+    var flare = A.$('#fc-flare');
+    if (!wrap || !flare) return;
+    wrap.classList.toggle('is-fc', !!on);
+    flare.classList.remove('is-on');
+    A.$$('.fc-spark', flare).forEach(function (n) { n.parentNode.removeChild(n); });
+    if (!on) return;
+    for (var i = 0; i < 18; i++) {
+      var s = document.createElement('i');
+      s.className = 'fc-spark';
+      s.style.setProperty('--a', (i * 20 + Math.random() * 12).toFixed(1) + 'deg');
+      s.style.setProperty('--d', (64 + Math.random() * 52).toFixed(0) + 'px');
+      s.style.animationDelay = (0.05 + Math.random() * 0.3).toFixed(2) + 's';
+      flare.appendChild(s);
+    }
+    void flare.offsetWidth;            // restart the rings/sparks on a retry
+    flare.classList.add('is-on');
+  }
+
   function finishGame(song, diffKey, res) {
     if (UI.game) { UI.game.stop(); UI.game = null; }
     A.$('#game-layer').classList.remove('is-open');
@@ -336,6 +357,8 @@
     A.$('#rank-letter').textContent = rank;
     var badge = A.$('#rank-badge');
     badge.className = 'rank-badge rank-' + rank;
+    var c = res.counts;
+    renderFc(c.miss === 0 && (c.perfect + c.great + c.good) > 0);
     A.$('#result-title').textContent = song.title + ' · ' + diffKey.toUpperCase() + ' ' +
       (song.charts[diffKey] ? song.charts[diffKey].level : '');
     A.$('#result-sub').textContent = song.artist || '';

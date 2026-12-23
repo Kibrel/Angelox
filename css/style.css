@@ -308,7 +308,35 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .rank-badge.rank-S span{background:linear-gradient(140deg,#fff7d6,#fde68a 40%,#fca5a5);-webkit-background-clip:text;background-clip:text}
 .rank-badge.rank-A span{background:linear-gradient(140deg,#fff,#c4b5fd 50%,#f0abfc);-webkit-background-clip:text;background-clip:text}
 .rank-badge.rank-C span,.rank-badge.rank-D span{background:linear-gradient(140deg,#e2e8f0,#94a3b8);-webkit-background-clip:text;background-clip:text}
+.rank-wrap{position:relative;display:grid;place-items:center}
 .result-title{font-size:22px;font-weight:700;letter-spacing:.06em}
+/* full combo: golden burst around the rank badge + a persistent chip in the meta row */
+.fc-flare{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;opacity:0}
+.fc-flare.is-on{opacity:1}
+.fc-ring{position:absolute;width:112px;height:112px;border-radius:50%;border:1.5px solid rgba(253,230,138,.9);
+  opacity:0;box-shadow:0 0 24px rgba(253,230,138,.5)}
+.fc-flare.is-on .fc-ring{animation:fcRing 1.15s cubic-bezier(.2,.7,.3,1) forwards}
+.fc-flare.is-on .fc-ring.d2{animation-delay:.22s;border-color:rgba(252,165,165,.75)}
+.fc-spark{position:absolute;width:5px;height:5px;border-radius:50%;background:#fde68a;opacity:0;
+  box-shadow:0 0 10px rgba(253,230,138,.95);transform:rotate(var(--a)) translateY(-46px)}
+.fc-flare.is-on .fc-spark{animation:fcSpark .95s ease-out forwards}
+.fc-chip{display:none;padding:4px 10px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:.22em;
+  color:#fde68a;border:1px solid rgba(253,230,138,.55);background:rgba(253,230,138,.12);
+  box-shadow:0 0 22px -6px rgba(253,230,138,.9)}
+.result-wrap.is-fc .fc-chip{display:inline-block;animation:fcChipIn .55s .1s cubic-bezier(.2,.9,.3,1.3) both}
+/* breathe with a soft halo behind the badge — transform/opacity only, so the
+   box-shadow on .rank-badge never has to be repainted every frame */
+.fc-halo{position:absolute;width:196px;height:196px;border-radius:50%;opacity:0;
+  background:radial-gradient(circle,rgba(253,230,138,.3),rgba(253,230,138,.12) 52%,rgba(253,230,138,0) 72%)}
+.result-wrap.is-fc .fc-halo{animation:fcHalo 2.6s .35s ease-in-out infinite}
+.result-wrap.is-fc .score-big b{background:linear-gradient(100deg,#fff7d6,#fde68a 42%,#fca5a5);
+  -webkit-background-clip:text;background-clip:text}
+@keyframes fcRing{0%{transform:scale(.82);opacity:.95}100%{transform:scale(2.15);opacity:0}}
+@keyframes fcSpark{0%{opacity:0;transform:rotate(var(--a)) translateY(-46px) scale(.5)}
+  25%{opacity:1}
+  100%{opacity:0;transform:rotate(var(--a)) translateY(calc(-46px - var(--d))) scale(1.15)}}
+@keyframes fcChipIn{0%{opacity:0;transform:scale(.6)}60%{opacity:1;transform:scale(1.1)}100%{opacity:1;transform:scale(1)}}
+@keyframes fcHalo{0%,100%{opacity:.45;transform:scale(.94)}50%{opacity:1;transform:scale(1.06)}}
 .result-sub{font-size:11px;color:#8f99c3;letter-spacing:.2em}
 .score-big{display:flex;flex-direction:column;gap:2px;margin:4px 0}
 .score-big b{font-size:40px;font-weight:800;letter-spacing:.1em;font-variant-numeric:tabular-nums;

@@ -26,8 +26,8 @@
 
   /* ---------------- version / release info ---------------- */
   // keep VERSION / VERSION_CODE in sync with unpackage/.../www/manifest.json (version.name / version.code)
-  A.VERSION = '1.1.3';
-  A.VERSION_CODE = 113;
+  A.VERSION = '1.1.4';
+  A.VERSION_CODE = 114;
   A.SITE = 'https://kibrel.github.io/Angelox/';
   A.VERSION_URL = 'https://kibrel.github.io/Angelox/version';
   A.REPO = 'https://www.github.com/Kibrel/Angelox';
@@ -380,9 +380,9 @@
   };
 
   A.rankOf = function (acc) {
-    if (acc >= 0.98) return 'S';
-    if (acc >= 0.93) return 'A';
-    if (acc >= 0.85) return 'B';
+    if (acc >= 0.95) return 'S';
+    if (acc >= 0.90) return 'A';
+    if (acc >= 0.80) return 'B';
     if (acc >= 0.70) return 'C';
     return 'D';
   };
