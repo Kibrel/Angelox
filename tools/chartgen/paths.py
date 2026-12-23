@@ -22,4 +22,5 @@ SONGS = {
     'huangtangyao': dict(mid=os.path.join(MIDI, 'huangtangyao.mid'), mp3=os.path.join(AUDIO, 'huangtangyao.mp3')),
     'badapple_orig': dict(mid=os.path.join(MIDI, 'badapple_orig.mid'), mp3=os.path.join(AUDIO, 'badapple_orig.mp3')),
     'leyixiaolao': dict(mid=os.path.join(MIDI, 'leyixiaolao.mid'), mp3=os.path.join(AUDIO, 'leyixiaolao.mp3')),
+    'huanleansi': dict(mid=os.path.join(MIDI, 'huanleansi.mid'), mp3=os.path.join(AUDIO, 'huanleansi.mp3')),
 }

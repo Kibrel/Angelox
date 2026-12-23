@@ -26,8 +26,8 @@
 
   /* ---------------- version / release info ---------------- */
   // keep VERSION / VERSION_CODE in sync with unpackage/.../www/manifest.json (version.name / version.code)
-  A.VERSION = '1.2.0';
-  A.VERSION_CODE = 120;
+  A.VERSION = '1.2.1';
+  A.VERSION_CODE = 121;
   A.SITE = 'https://kibrel.github.io/Angelox/';
   A.VERSION_URL = 'https://kibrel.github.io/Angelox/version';
   A.REPO = 'https://www.github.com/Kibrel/Angelox';

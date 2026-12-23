@@ -14,16 +14,16 @@ WARP = json.load(open(os.path.join(HERE, 'warp.json'), encoding='utf-8'))
 
 SONGS = [
     dict(id='badapple', mid=P.SONGS['badapple']['mid'],
-         title='Bad Apple!!', artist='Music Box Arrange', mp3name='badapple.mp3',
+         title='Bad Apple!!', artist='Touhou Project', mp3name='badapple.mp3',
          diff_levels={'easy': 3, 'normal': 6, 'hard': 9}),
     dict(id='bones', mid=P.SONGS['bones']['mid'],
-         title='Bones', artist='Music Box Arrange', mp3name='bones.mp3',
+         title='Bones', artist='Imagine Dragon', mp3name='bones.mp3',
          diff_levels={'easy': 3, 'normal': 6, 'hard': 9}),
     dict(id='huangtangyao', mid=P.SONGS['huangtangyao']['mid'],
          title='荒唐谣', artist='DOUDOU', mp3name='huangtangyao.mp3',
          diff_levels={'easy': 3, 'normal': 6, 'hard': 9}),
     dict(id='badapple_orig', mid=P.SONGS['badapple_orig']['mid'],
-         title='Bad Apple!! (Original)', artist='Alstroemeria Records',
+         title='Bad Apple!! (Original)', artist='Touhou Project',
          mp3name='badapple_orig.mp3',
          diff_levels={'easy': 4, 'normal': 7, 'hard': 9},
          # dense fan arrangement: pick the group's middle-register note instead
@@ -38,6 +38,11 @@ SONGS = [
          diff_levels={'easy': 4, 'normal': 7, 'hard': 9},
          # wide stacked chords: take the group's middle-register note so the
          # low register reaches the lanes instead of every stack going high
+         pick='median'),
+    dict(id='huanleansi', mid=P.SONGS['huanleansi']['mid'],
+         title='欢欢乐乐安乐死', artist='ぺぽよ', mp3name='huanleansi.mp3',
+         diff_levels={'easy': 4, 'normal': 7, 'hard': 9},
+         # dense six-note stacks: pick the group median so the register spreads
          pick='median'),
 ]
 
