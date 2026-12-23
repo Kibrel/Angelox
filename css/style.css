@@ -98,13 +98,15 @@ body::after{
 .btn-main{font-size:19px;font-weight:700;letter-spacing:.12em}
 .btn-sub{font-size:10px;letter-spacing:.34em;color:#a9b3dc}
 
-.home-mini{display:flex;gap:12px;justify-content:center;margin-top:2px}
+.home-mini{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:2px}
 .btn-chip{padding:11px 20px;border-radius:14px;font-size:13px;color:#cdd5f7;
   border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.045);
   transition:background .2s,transform .2s,border-color .2s;letter-spacing:.04em}
 .btn-chip:hover{background:rgba(255,255,255,.1);transform:translateY(-1px)}
 .btn-chip:active{transform:scale(.97)}
 .btn-chip.danger{color:#fecdd3;border-color:rgba(244,63,94,.35);background:rgba(244,63,94,.12)}
+.btn-chip.btn-git{display:inline-flex;align-items:center;gap:7px;padding:11px 18px}
+.btn-chip.btn-git svg{width:15px;height:15px;flex:none;opacity:.85}
 
 .home-foot{display:flex;gap:min(9vw,54px);animation:rise .9s .2s var(--ease) both}
 .stat{display:flex;flex-direction:column;gap:4px;align-items:center}
@@ -361,6 +363,21 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 #modal-slot input,#modal-slot textarea{width:100%;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
   border-radius:12px;padding:11px 12px;color:#e6ebff;font-size:13px;outline:none;font-family:inherit}
 #modal-slot textarea{min-height:110px;resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:11px}
+
+/* key binding picker */
+.bind-grid{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.bind-cell{flex:1 1 0;min-width:62px;display:flex;flex-direction:column;gap:6px;align-items:center;
+  padding:12px 6px;border-radius:14px;border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.05);color:#dfe6ff;transition:border-color .2s,background .2s,transform .2s}
+.bind-cell:hover{background:rgba(255,255,255,.1)}
+.bind-cell:active{transform:scale(.97)}
+.bind-cell label{font-size:10px;letter-spacing:.14em;color:#7b84ad}
+.bind-cell b{font-size:16px;font-weight:700;letter-spacing:.04em}
+.bind-cell.is-listen{border-color:rgba(125,211,252,.7);background:rgba(125,211,252,.16);
+  box-shadow:0 0 0 1px rgba(125,211,252,.35),0 8px 22px rgba(14,165,233,.25)}
+.bind-cell.is-listen b{color:#7dd3fc}
+.bind-tip{font-size:10px;color:#7882ab;line-height:1.6;text-align:center}
+#modal-slot #bind-reset{align-self:center;padding:8px 16px;font-size:12px}
 .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:4px}
 .toast{position:fixed;left:50%;bottom:calc(34px + var(--safe-b));transform:translate(-50%,14px);z-index:55;
   padding:11px 18px;border-radius:12px;font-size:12px;background:rgba(12,14,28,.92);border:1px solid rgba(255,255,255,.14);

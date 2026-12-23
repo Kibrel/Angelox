@@ -17,7 +17,7 @@
   // 万一 file:// 下取不到文件（浏览器安全策略），自动退回 <audio> 播放。
   var SFX_SRC = { click: 'assets/sfx/click.ogg', drag: 'assets/sfx/drag.ogg' };
   var SFX_GAIN = { click: 0.34, drag: 0.62 };   // 采样本身已经录得很满，先压下来
-  var SFX_HOLD_GAIN = 0.45;                      // 长键中段铺底的 drag 音量
+  var SFX_HOLD_GAIN = 0.34;                      // 长键中段持续 drag 的音量（铺底，别压过曲子）
   // 单次打击用哪一声：点击音符是 click；长键整体（头、尾、中段）都是 drag
   var SFX_BY_TYPE = { 0: 'click', 1: 'drag' };
   var SFX_LOAD = ['click', 'drag'];
@@ -30,6 +30,7 @@
     this.on = true;
     this.buf = { click: null, drag: null };
     this.el = { click: [], drag: [] };
+    this._dragLoop = null;       // 长键用：把 drag 采样重建成的无缝循环缓冲
     this._loading = false;
     this._noCtx = false;
   }
@@ -139,16 +140,77 @@
     }
   };
 
-  // 长键中段：把 drag 淡入铺在底下，返回句柄，松手/到尾巴时收掉
+  // 长键中段要用「持续不断」的 drag：drag.ogg 本身只是一下刮擦（约 0.24s 有声、
+  // 后面 1.3s 是静音），直接 loop 会变成一下一下的脉冲。所以这里把采样重建一遍：
+  // 截出有声段 -> 拉平包络 -> 首尾 30ms 等功率交叉淡化，得到的缓冲可以无缝循环。
+  var DRAG_LOOP_MAX = 0.24;      // 只取采样里最结实的那一段（秒）
+  var DRAG_LOOP_FADE = 0.03;     // 首尾交叉淡化长度（秒）
+
+  function buildDragLoop(c, buf) {
+    var sr = buf.sampleRate;
+    var nch = buf.numberOfChannels;
+    var src = [], ch, i, k;
+    for (ch = 0; ch < nch; ch++) src.push(buf.getChannelData(ch));
+    var head = src[0], n = buf.length;
+
+    // 1. 有声段：峰值 0.5% 以下当尾巴静音切掉，再多留 60ms
+    var peak = 0, v;
+    for (i = 0; i < n; i++) { v = head[i] < 0 ? -head[i] : head[i]; if (v > peak) peak = v; }
+    var thr = peak * 0.005, end = n;
+    while (end > 1 && ((head[end - 1] < 0 ? -head[end - 1] : head[end - 1]) < thr)) end--;
+    var len = Math.min(n, Math.floor(Math.min(end / sr + 0.06, DRAG_LOOP_MAX) * sr));
+    var fade = Math.min(Math.floor(DRAG_LOOP_FADE * sr), Math.floor(len / 3));
+    var outLen = len - fade;
+    if (outLen < sr * 0.05) return buf;            // 采样太短，宁可原样放
+
+    // 2. 拉平包络：21ms 一窗算 RMS，往起音那一下的响度上拉，免得循环里一鼓一鼓
+    var win = Math.max(64, Math.floor(sr * 0.021));
+    var wins = Math.max(1, Math.floor(len / win));
+    var rms = [], gain = [], target = 0;
+    for (i = 0; i < wins; i++) {
+      var sum = 0;
+      for (k = i * win; k < (i + 1) * win && k < len; k++) { var s0 = head[k]; sum += s0 * s0; }
+      rms.push(Math.sqrt(sum / win) + 1e-9);
+      if (i < 3) target = Math.max(target, rms[i]);
+    }
+    for (i = 0; i < wins; i++) {
+      var g = Math.max(0.6, Math.min(3, target / rms[i]));
+      gain.push(i === 0 ? g : gain[i - 1] + (g - gain[i - 1]) * 0.6);
+    }
+
+    // 3. 写循环缓冲：按窗套增益 + 尾部 fade 段与头部等功率交叉淡化
+    var out = c.createBuffer(nch, outLen, sr);
+    for (ch = 0; ch < nch; ch++) {
+      var s = src[ch], d = out.getChannelData(ch);
+      for (i = 0; i < outLen; i++) {
+        var g1 = gain[Math.min(wins - 1, Math.floor(i / win))];
+        if (i < fade) {
+          var w = i / fade;
+          var j = i + outLen;
+          var g2 = gain[Math.min(wins - 1, Math.floor(j / win))];
+          d[i] = s[i] * Math.sin(w * Math.PI / 2) * g1 + s[j] * Math.cos(w * Math.PI / 2) * g2;
+        } else {
+          d[i] = s[i] * g1;
+        }
+      }
+    }
+    return out;
+  }
+
+  // 长键中段：铺一条一直响的 drag，返回句柄，松手/到尾巴时淡出
   HitSfx.prototype.startDrag = function (fade) {
     if (!this.on) return null;
     var c = this._ensure();
     var b = this.buf.drag;
     if (!c || !b || c.state !== 'running') { this._playName('drag', 0.9); return null; }
+    if (!this._dragLoop) {
+      try { this._dragLoop = buildDragLoop(c, b); } catch (e) { this._dragLoop = b; }
+    }
     var t0 = c.currentTime + 0.001;
     var g = c.createGain();
     var s = c.createBufferSource();
-    s.buffer = b;
+    s.buffer = this._dragLoop;
+    s.loop = true;                               // 持续不断：整条长键都响
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(SFX_HOLD_GAIN, t0 + (fade || 0.06));
     s.connect(g); g.connect(this.out);
@@ -203,12 +265,11 @@
     this.armT = [];              // when the lane was last pressed / freed by a hold
     this.protectNote = [];       // 判定保护：被这次早按"预定"的音符（每轨最多一个）
     this.protectAt = [];         // 那次早按发生的时间
-    this.holdDrag = [];          // 长键中段的 drag 声句柄（每轨一个）
-    this.holdDragNext = [];      // 下一次补一层 drag 的时间
+    this.holdDrag = [];          // 长键中段的 drag 循环句柄（每轨一个）
     for (var li = 0; li < A.LANES; li++) {
       this.laneHeld.push(false); this.holdActive.push(null); this.armT.push(-1e9);
       this.protectNote.push(null); this.protectAt.push(0);
-      this.holdDrag.push(null); this.holdDragNext.push(1e9);
+      this.holdDrag.push(null);
     }
 
     this.lastNoteT = this.notes.length ? this.notes[this.notes.length - 1].t : 0;
@@ -282,21 +343,18 @@
     this._onResize = function () { if (self.state !== 'loading') self._resize(); };
     w.addEventListener('resize', this._onResize);
 
-    var keyMap = {};
-    A.KEYS.forEach(function (code, i) { keyMap[code] = i; });
-    // arrow keys are the primary binding, D / F are kept as aliases
-    Object.keys(A.KEY_ALIAS).forEach(function (code) { keyMap[code] = A.KEY_ALIAS[code]; });
-
+    // the binding table lives on A (A.KEY_ALIAS) and is rebuilt whenever the user
+    // remaps a key, so look it up per event instead of caching it here
     this._keydown = function (e) {
-      var lane = keyMap[e.code];
-      if (lane == undefined) return;
+      var lane = A.laneOfKey(e.code);
+      if (lane < 0) return;
       e.preventDefault();
       if (e.repeat) return;
       self.press(lane);
     };
     this._keyup = function (e) {
-      var lane = keyMap[e.code];
-      if (lane == undefined) return;
+      var lane = A.laneOfKey(e.code);
+      if (lane < 0) return;
       self.release(lane);
     };
     w.addEventListener('keydown', this._keydown);
@@ -443,16 +501,14 @@
     }
   };
 
-  // 长键中段的声音：drag 淡入铺一层，按久了每隔 0.85s 再叠一层（采样自己会衰减）
+  // 长键中段的声音：起一条无缝循环的 drag，按多久响多久（松手/到尾巴才收）
   Game.prototype._dragBody = function (lane) {
     if (this.holdDrag[lane]) this.sfx.stopDrag(this.holdDrag[lane]);
     this.holdDrag[lane] = this.sfx.startDrag(0.06);
-    this.holdDragNext[lane] = (this.t || 0) + 0.85;
   };
 
   Game.prototype._dragStop = function (lane) {
     if (this.holdDrag[lane]) { this.sfx.stopDrag(this.holdDrag[lane]); this.holdDrag[lane] = null; }
-    this.holdDragNext[lane] = 1e9;
   };
 
   Game.prototype._dragStopAll = function () {
@@ -630,7 +686,6 @@
     for (var li = 0; li < A.LANES; li++) {
       var ha = this.holdActive[li];
       if (ha && ha.holding) {
-        if (t >= this.holdDragNext[li]) this._dragBody(li);   // 中段一直有 drag 垫着
         if (t >= ha.t + ha.dur) {
           ha.holding = false;
           this._finishHold(ha);

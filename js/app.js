@@ -431,6 +431,107 @@
     });
   }
 
+  /* ---------------- key binding ui ---------------- */
+  function paintKeyUI() {
+    var kk = A.$('#set-keys'), kks = A.$('#set-keys-sub');
+    var lab = A.KEY_LABELS.join(' / ');
+    var custom = !!A.customBind(A.KEY_MODE);
+    if (kk) kk.textContent = A.KEY_MODE + 'K';
+    if (kks) {
+      kks.textContent = lab +
+        (custom ? '　自定义键位'
+          : (A.KEY_MODE === 4 ? '　方向键也行' : '　D / F 也行')) +
+        (A.KEY_MODE === 4 ? '　手机上直接点按四条轨道' : '　手机上直接点按左右轨道');
+    }
+    var bs = A.$('#set-bind-sub');
+    if (bs) bs.textContent = lab + '（' + A.KEY_MODE + 'K）';
+  }
+
+  // one key per lane, captured straight from the keyboard: click a cell, press a
+  // key, and a collision swaps the two lanes so no key ever feeds two lanes.
+  function openKeyBind() {
+    var modalEl = A.$('#modal');
+    var mode = A.KEY_MODE;
+    var dflt = A.LANE_SET[mode].keys.slice();
+    var cur = A.KEYS.slice();
+    var listen = -1;
+    var cells = [];
+
+    function paint() {
+      cells.forEach(function (c, i) {
+        var b = c.querySelector('b');
+        if (b) b.textContent = i === listen ? '按键…' : A.keyName(cur[i]);
+        c.classList.toggle('is-listen', i === listen);
+      });
+    }
+    function detach() {
+      w.removeEventListener('keydown', onKey, true);
+      modalEl.classList.remove('is-keybind');
+    }
+    function onKey(e) {
+      // the modal may be closed by the backdrop or the cancel chip, and neither
+      // path is guaranteed to fire our callbacks first — self-check and bail out
+      if (!modalEl.classList.contains('is-open') || !modalEl.classList.contains('is-keybind')) {
+        detach();
+        return;
+      }
+      if (listen < 0) return;
+      if (e.code === 'Escape') { listen = -1; paint(); e.preventDefault(); return; }
+      if (e.code === 'Delete' || e.code === 'Backspace') {
+        cur[listen] = dflt[listen]; listen = -1; paint(); e.preventDefault(); return;
+      }
+      // bare modifiers / lock keys are not usable as a lane key
+      if (!e.code || /^(Shift|Control|Alt|Meta|CapsLock|Tab|OS)/.test(e.code)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var other = cur.indexOf(e.code);
+      if (other >= 0 && other !== listen) cur[other] = cur[listen];
+      cur[listen] = e.code;
+      listen = -1;
+      paint();
+    }
+
+    var slot =
+      '<div class="bind-grid">' + cur.map(function (code, lane) {
+        return '<button type="button" class="bind-cell" data-lane="' + lane + '">' +
+          '<label>轨道 ' + (lane + 1) + '</label><b>' + A.keyName(code) + '</b></button>';
+      }).join('') + '</div>' +
+      '<div class="bind-tip">点一格，再按下想用的键；撞键会自动互换，Del 恢复该轨默认。</div>' +
+      '<button type="button" class="btn btn-chip" id="bind-reset">全部恢复默认</button>';
+
+    A.modal({
+      title: '调整键位 · ' + mode + 'K',
+      body: '<span style="color:#8f99c3">这里改的是键盘映射；手机上手势直接点按轨道，不受影响。</span>',
+      slot: slot,
+      okText: '保存',
+      onOk: function () {
+        var custom = cur.join('|') === dflt.join('|') ? null : cur.slice();
+        A.setKeyBind(mode, custom);
+        detach();
+        paintKeyUI();
+        if (UI.editor) UI.editor.refreshKeys();
+        var sel = A.$('#select-sub');
+        if (sel) sel.textContent = A.BUILTIN.length + ' tracks · ' + A.KEY_MODE + ' keys · ' + A.getCharts().length + ' custom';
+        A.toast((custom ? '键位已保存 · ' : '已恢复默认键位 · ') + A.KEY_LABELS.join(' / '));
+      },
+      onCancel: detach,
+      onMount: function (s) {
+        cells = A.$$('.bind-cell', s);
+        cells.forEach(function (c, i) {
+          c.addEventListener('click', function (e) {
+            e.preventDefault();
+            listen = i; paint();
+          });
+        });
+        var rs = A.$('#bind-reset', s);
+        if (rs) rs.addEventListener('click', function () { cur = dflt.slice(); listen = -1; paint(); });
+        modalEl.classList.add('is-keybind');
+        w.addEventListener('keydown', onKey, true);
+        paint();
+      }
+    });
+  }
+
   /* ---------------- settings ---------------- */
   function bindSettings() {
     var s = A.settings;
@@ -462,29 +563,24 @@
       });
     }
 
-    var kk = A.$('#set-keys'), kks = A.$('#set-keys-sub');
+    var kk = A.$('#set-keys');
     if (kk) {
-      var paintKeys = function () {
-        kk.textContent = A.KEY_MODE + 'K';
-        if (kks) {
-          kks.textContent = A.KEY_MODE === 4
-            ? 'D / F / J / K　手机上直接点按四条轨道'
-            : '← / →（D / F 也行）　手机上直接点按左右轨道';
-        }
-      };
-      paintKeys();
+      paintKeyUI();
       kk.addEventListener('click', function () {
         var mode = A.KEY_MODE === 4 ? 2 : 4;
         s.keys = mode;
         A.setKeyMode(mode);
         A.saveSettings();
-        paintKeys();
+        paintKeyUI();
         if (UI.editor) UI.editor.refreshKeys();
         var sel = A.$('#select-sub');
         if (sel) sel.textContent = A.BUILTIN.length + ' tracks · ' + A.KEY_MODE + ' keys · ' + A.getCharts().length + ' custom';
-        A.toast(mode === 4 ? '已切到 4K · D F J K' : '已切到 2K · ← →');
+        A.toast(mode === 4 ? '已切到 4K · ' + A.KEY_LABELS.join(' ') : '已切到 2K · ' + A.KEY_LABELS.join(' '));
       });
     }
+
+    var bk = A.$('#set-bind');
+    if (bk) bk.addEventListener('click', openKeyBind);
 
     A.$('#set-reset').addEventListener('click', function () {
       A.modal({
@@ -704,14 +800,28 @@
     A.$('#go-play').addEventListener('click', function () { show('select'); });
     A.$('#go-create').addEventListener('click', function () { show('charts'); });
     A.$('#go-settings').addEventListener('click', function () { show('settings'); });
+    var gh = A.$('#go-github');
+    if (gh) gh.addEventListener('click', function () {
+      A.vibrate(6);
+      openSite(A.REPO);
+    });
+    // any external <a> in the page (the repo link inside 关于, notes…) also goes
+    // through openSite, so a WebView never navigates the game page away
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      var a = t && t.closest ? t.closest('a[href^="http"]') : null;
+      if (!a) return;
+      e.preventDefault();
+      openSite(a.getAttribute('href'));
+    });
     A.$('#go-about').addEventListener('click', function () {
       A.modal({
         title: 'Angelox',
         body:
           '作者 Kibrel Heart；<br>' +
-          '<span style="color:#8f99c3">操作：2K 用 ← / →（或 D / F），4K 用 D / F / J / K；手机上直接点按轨道；长条音符要按住到尾巴。键位数在设置里切换。</span>' +
+          '<span style="color:#8f99c3">操作：2K 用 ← / →（或 D / F），4K 用 D / F / J / K；手机上直接点按轨道；长条音符要按住到尾巴。键位数和键位都能在设置里改。</span>' +
           '<br><span style="color:#8f99c3">判定保护：按早了一点点（0.16–0.30 秒）也算数，音符到线时照记 GOOD，连击不断。</span>' +
-          '<br><span style="color:#6f789e;font-size:12px">版本 v' + A.VERSION + '</span>',
+          '<br><span style="color:#6f789e;font-size:12px">版本 v' + A.VERSION + ' · <a href="' + A.REPO + '" target="_blank" rel="noopener" style="color:#a5b0d8">GitHub 仓库</a></span>',
         hideCancel: true, okText: '我悟了'
       });
     });

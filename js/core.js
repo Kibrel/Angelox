@@ -26,10 +26,11 @@
 
   /* ---------------- version / release info ---------------- */
   // keep VERSION / VERSION_CODE in sync with unpackage/.../www/manifest.json (version.name / version.code)
-  A.VERSION = '1.1.1';
-  A.VERSION_CODE = 111;
+  A.VERSION = '1.1.3';
+  A.VERSION_CODE = 113;
   A.SITE = 'https://kibrel.github.io/Angelox/';
   A.VERSION_URL = 'https://kibrel.github.io/Angelox/version';
+  A.REPO = 'https://www.github.com/Kibrel/Angelox';
 
   /* ---------------- storage ---------------- */
   var KEY = {
@@ -48,7 +49,7 @@
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
   }
 
-  var DEF_SETTINGS = { offset: 0, speed: 2, volume: 80, hitsound: 1, keys: 4 };
+  var DEF_SETTINGS = { offset: 0, speed: 2, volume: 80, hitsound: 1, keys: 4, keybind: null };
 
   A.settings = Object.assign({}, DEF_SETTINGS, read(KEY.settings, {}));
   A.saveSettings = function () { write(KEY.settings, A.settings); };
@@ -280,6 +281,58 @@
     }
   };
   A.KEY_MODE = 4;
+
+  /* ---------------- custom key bindings ---------------- */
+  // A.settings.keybind = { '2': ['ArrowLeft','ArrowRight'], '4': ['KeyA', ...] }
+  // a per-mode array replaces that mode's default table; anything malformed
+  // (wrong length, empty, duplicate codes) falls back to the defaults so a
+  // stale localStorage entry can never leave a lane without a key.
+  A.keyName = function (code) {
+    if (!code) return '—';
+    if (code === 'Escape') return 'Esc';
+    if (code === 'Backspace') return '⌫';
+    if (code === 'Enter' || code === 'NumpadEnter') return '⏎';
+    if (code === 'Space') return '空格';
+    if (code === 'Tab') return 'Tab';
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    if (/^Numpad[0-9]$/.test(code)) return 'N' + code.slice(6);
+    if (/^F[0-9]{1,2}$/.test(code)) return code;
+    var sym = {
+      ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
+      ShiftLeft: '换L', ShiftRight: '换R', ControlLeft: 'CtrL', ControlRight: 'CtrR',
+      AltLeft: 'AltL', AltRight: 'AltR', MetaLeft: 'CmdL', MetaRight: 'CmdR',
+      Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
+      Backslash: '\\', BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=',
+      Backquote: '`', CapsLock: 'Caps'
+    };
+    if (sym[code]) return sym[code];
+    return code.replace(/^(Numpad|Key|Digit)/, '').slice(0, 4) || code;
+  };
+  A.customBind = function (mode) {
+    var m = +mode === 4 ? 4 : 2;
+    var all = A.settings.keybind;
+    var list = all && all[m];
+    var need = A.LANE_SET[m].keys.length;
+    if (!list || list.length !== need) return null;
+    for (var i = 0; i < need; i++) {
+      var c = list[i];
+      if (typeof c !== 'string' || !c || list.indexOf(c) !== i) return null;
+    }
+    return list.slice();
+  };
+  // codes === null / same as default -> store nothing, i.e. back to the defaults
+  A.setKeyBind = function (mode, codes) {
+    var m = +mode === 4 ? 4 : 2;
+    var dflt = A.LANE_SET[m].keys;
+    var store = A.settings.keybind;
+    if (!store || typeof store !== 'object') store = A.settings.keybind = {};
+    if (!codes || codes.join('|') === dflt.join('|')) delete store[m];
+    else store[m] = codes.slice();
+    A.saveSettings();
+    if (A.KEY_MODE === m) A.setKeyMode(m);
+  };
+
   A.setKeyMode = function (mode) {
     var m = +mode === 4 ? 4 : 2;
     var set = A.LANE_SET[m];
@@ -288,6 +341,15 @@
     A.KEYS = set.keys.slice();
     A.KEY_LABELS = set.labels.slice();
     A.KEY_ALIAS = Object.assign({}, set.alias);
+    // custom table wins outright and drops the aliases, otherwise one physical
+    // key could feed two lanes (e.g. a custom "F" plus the default arrow alias)
+    var custom = A.customBind(m);
+    if (custom) {
+      A.KEYS = custom.slice();
+      A.KEY_LABELS = custom.map(A.keyName);
+      A.KEY_ALIAS = {};
+      custom.forEach(function (code, i) { A.KEY_ALIAS[code] = i; });
+    }
     A.LANE_COLORS = set.colors.slice();
     A.LANE_COLORS_RGB = set.rgb.map(function (c) { return c.slice(); });
     return A.KEY_MODE;
