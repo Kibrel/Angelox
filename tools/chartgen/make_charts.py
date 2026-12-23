@@ -2,7 +2,7 @@
 # 4-key fixed-lane (4K) output: the pitch range is cut into quartiles, low notes
 # land on the left column and high notes on the right, sustained notes become
 # holds whenever the lane stays free for their length.
-import json, os, sys, math
+import json, os, sys, math, random
 sys.path.insert(0, os.path.dirname(__file__))
 from midi_parse import build
 import paths as P
@@ -25,10 +25,20 @@ SONGS = [
     dict(id='badapple_orig', mid=P.SONGS['badapple_orig']['mid'],
          title='Bad Apple!! (Original)', artist='Alstroemeria Records',
          mp3name='badapple_orig.mp3',
-         diff_levels={'easy': 4, 'normal': 7, 'hard': 9}),
+         diff_levels={'easy': 4, 'normal': 7, 'hard': 9},
+         # dense fan arrangement: pick the group's middle-register note instead
+         # of the top pitch, so the bass/guitar registers still reach the lanes
+         pick='median',
+         diff_cfg={'hard': {'gap': 0.18}},
+         # the recording opens on a drum-only intro before the melody enters:
+         # lay the kick/clap/crash hits down as intro taps
+         intro_drums=True),
     dict(id='leyixiaolao', mid=P.SONGS['leyixiaolao']['mid'],
          title='乐意效劳', artist='こっちのけんと', mp3name='leyixiaolao.mp3',
-         diff_levels={'easy': 4, 'normal': 7, 'hard': 9}),
+         diff_levels={'easy': 4, 'normal': 7, 'hard': 9},
+         # wide stacked chords: take the group's middle-register note so the
+         # low register reaches the lanes instead of every stack going high
+         pick='median'),
 ]
 
 # gap      : min spacing between two consecutive onsets (audio seconds, any lane)
@@ -68,9 +78,33 @@ def warp_fn(song_id):
     return fn
 
 
-def load_notes(mid):
+# GM percussion keys kept as intro taps, mapped to a synthetic pitch so the
+# quartile lane placer spreads the role across the columns. Shaker/conga/hat
+# noise stays out of the chart.
+GM_DRUM = {
+    35: 'kick', 36: 'kick', 38: 'snare', 39: 'clap', 40: 'snare',
+    49: 'crash',
+}
+DRUM_PITCH = {'kick': 30, 'snare': 50, 'clap': 50, 'crash': 70}
+
+
+def load_notes(mid, song=None):
     meta, notes, _, _ = build(mid)
-    return meta, notes
+    # GM percussion is channel 10 (index 9): drum hits are rhythm, not melody,
+    # and must not be pitched onto the four lanes
+    melody = [n for n in notes if n['ch'] != 9]
+    if not song or not song.get('intro_drums'):
+        return meta, melody
+    first = min((n['t'] for n in melody), default=1e9)
+    out = list(melody)
+    for n in notes:
+        if n['ch'] != 9 or n['t'] >= first:
+            continue
+        role = GM_DRUM.get(n['p'])
+        if role not in DRUM_PITCH:
+            continue
+        out.append(dict(n, p=DRUM_PITCH[role], d=0.02, role=role))
+    return meta, out
 
 
 def dedupe(notes):
@@ -97,10 +131,19 @@ def group_chords(notes, tol=0.045):
 
 
 def chart_for(notes, dur, diff, hold_thresh=None):
-    cfg = DIFF[diff]
+    cfg = dict(DIFF[diff])
+    for k, v in (SONGS_CUR.get('diff_cfg', {}).get(diff) or {}).items():
+        cfg[k] = v
     hs = cfg['hold'] if hold_thresh is None else hold_thresh
     groups = group_chords(notes)
     wf = warp_fn(SONGS_CUR['id'])
+
+    # pitch no longer maps to a fixed left/right column: a per-song seeded
+    # permutation scrambles the quartile -> lane assignment, so the melody's
+    # low register and high register are not pinned to two fixed tracks.
+    rng = random.Random(sum(ord(c) for c in SONGS_CUR['id']))
+    perm = list(range(LANES))
+    rng.shuffle(perm)
 
     # 1. onsets on the audio timeline; hard keeps a second note for real chords
     events = []
@@ -109,13 +152,19 @@ def chart_for(notes, dur, diff, hold_thresh=None):
         at = wf(g[0]['t'])
         if at - last_at < cfg['gap']:
             continue
-        g2 = sorted(g, key=lambda n: (-n['v'], -n['p']))
+        if SONGS_CUR.get('pick', 'high') == 'median':
+            # group representative: the pitch nearest the group median, so a
+            # stacked chord does not always hand the lane to its top note
+            mp = sorted(n['p'] for n in g)[len(g) // 2]
+            g2 = sorted(g, key=lambda n: (-n['v'], abs(n['p'] - mp)))
+        else:
+            g2 = sorted(g, key=lambda n: (-n['v'], -n['p']))
         seen, keep = set(), []
         for n in g2:
             if n['p'] in seen:
                 continue
             seen.add(n['p'])
-            keep.append(dict(at=at, p=n['p'], d=n['d'], v=n['v']))
+            keep.append(dict(at=at, p=n['p'], d=n['d'], v=n['v'], role=n.get('role')))
             if len(keep) >= cfg['maxchord']:
                 break
         keep.sort(key=lambda n: n['p'])
@@ -124,10 +173,9 @@ def chart_for(notes, dur, diff, hold_thresh=None):
 
     events = [e for e in events if 0.3 <= e[0]['at'] <= dur - 1.2]
 
-    # column by pitch rank over the notes this difficulty keeps: the melody's
-    # lowest pitch sits on the left column, the highest on the right. Ranks are
-    # handed out per occurrence, so a pitch repeated ten times still walks across
-    # the four columns instead of jamming one of them.
+    # column by pitch rank over the notes this difficulty keeps: ranks are
+    # handed out per occurrence, so a repeated pitch still walks across the
+    # columns; the quartile itself is then handed to the shuffled permutation.
     ps = sorted(n['p'] for ev in events for n in ev)
     total = max(1, len(ps))
     buckets = {}
@@ -142,7 +190,8 @@ def chart_for(notes, dur, diff, hold_thresh=None):
         k = used.get(p, 0)
         used[p] = k + 1
         rank = lst[min(k, len(lst) - 1)]
-        return min(LANES - 1, LANES * rank // total)
+        q = min(LANES - 1, LANES * rank // total)
+        return perm[q]
 
     # 2. lanes: a chord puts its low note on the outer left column and its high
     #    note on the outer right one (inner columns for close intervals, and the
@@ -155,8 +204,13 @@ def chart_for(notes, dur, diff, hold_thresh=None):
     prev_at, prev_chord = -1e9, False
     chord_flip, last_chord_at = 0, -1e9
     PAIRS = [(0, 3), (1, 2)]
+    # intro drum taps place by role: kick/crash on the outer columns, clap/snare
+    # on the inner ones, alternating sides so neither hand is hammered
+    ROLE_PREF = {'kick': [0, 3], 'clap': [1, 2], 'snare': [1, 2], 'crash': [0, 3]}
+    role_flip = {r: 0 for r in ROLE_PREF}
     for ev in events:
         at = ev[0]['at']
+        drum = bool(ev[0].get('role'))
         # the loudest note carries the melody; that pitch decides the column when
         # the chord cannot be played (both hands busy, or too close to the last)
         loud = max(ev, key=lambda n: (n['v'], n['p']))
@@ -166,17 +220,37 @@ def chart_for(notes, dur, diff, hold_thresh=None):
                  and at - last_chord_at >= 0.9)
 
         placed = []
-        if chord:
+        if chord and drum and len(ev) == 2:
+            lo, hi = ev[0], ev[-1]
+            sides = [(0, 1), (3, 2)]
+            pair = sides[chord_flip]
+            if at >= lane_free[pair[0]] and at >= lane_free[pair[1]]:
+                if rng.random() < 0.5:
+                    placed = [(pair[0], lo), (pair[1], hi)]
+                else:
+                    placed = [(pair[0], hi), (pair[1], lo)]
+                chord_flip ^= 1
+                last_chord_at = at
+        elif chord:
             lo, hi = ev[0], ev[-1]
             pairs = [PAIRS[chord_flip], PAIRS[chord_flip ^ 1]]
             for pair in pairs:
                 if at >= lane_free[pair[0]] and at >= lane_free[pair[1]]:
-                    placed = [(pair[0], lo), (pair[1], hi)]
+                    if rng.random() < 0.5:
+                        placed = [(pair[0], lo), (pair[1], hi)]
+                    else:
+                        placed = [(pair[0], hi), (pair[1], lo)]
                     chord_flip ^= 1
                     last_chord_at = at
                     break
         if not placed:
-            order = sorted(range(LANES), key=lambda l: (abs(l - base), l))
+            if drum:
+                pref = ROLE_PREF[loud['role']][role_flip[loud['role']]]
+                order = sorted(range(LANES), key=lambda l: (abs(l - pref), l))
+            else:
+                rest = [l for l in range(LANES) if l != base]
+                rng.shuffle(rest)
+                order = [base] + rest
             if run >= 2 and last_lane >= 0:
                 order = [l for l in order if l != last_lane] + [last_lane]
             lane = None
@@ -187,6 +261,8 @@ def chart_for(notes, dur, diff, hold_thresh=None):
             if lane is None:
                 continue
             placed = [(lane, loud)]
+            if drum:
+                role_flip[loud['role']] ^= 1
 
         for lane, n in placed:
             lane_free[lane] = at + cfg['lane_gap']
@@ -233,6 +309,27 @@ for s in SONGS:
     src = WARP[s['id']].get('source', 'midi')
     dur = WARP[s['id']]['duration']
     if src == 'audio':
+        engine = WARP[s['id']].get('engine', 'audio')
+        if engine == 'audio2':
+            import make_charts_audio2 as ac2
+            an = ac2.analyze(P.SONGS[s['id']]['mp3'],
+                             sensitivity=WARP[s['id']].get('sensitivity', 1.35))
+            charts = {}
+            for diff in ('easy', 'normal', 'hard'):
+                arr = ac2.chart(an, ac2.DIFF2[diff], dur,
+                                seed=sum(ord(ch) for ch in s['id']))
+                charts[diff] = {'level': s['diff_levels'][diff], 'notes': arr}
+                lanes = [sum(1 for r in arr if r[1] == l) for l in range(LANES)]
+                print(s['id'], diff, 'notes', len(arr), 'density %.2f/s' % (len(arr) / dur),
+                      'holds', sum(1 for r in arr if r[2]),
+                      'lanes', lanes, 'last', round(arr[-1][0] / 1000, 1))
+            bpm = an['bpm']
+            chart_files[s['id']] = {
+                'id': s['id'], 'title': s['title'], 'artist': s['artist'], 'audio': s['mp3name'],
+                'duration': round(dur, 3), 'bpm': round(bpm, 1),
+                'charts': charts,
+            }
+            continue
         import make_charts_audio as audiochart
         an = audiochart.analyze(P.SONGS[s['id']]['mp3'],
                                 sensitivity=WARP[s['id']].get('sensitivity', 1.35))
@@ -253,7 +350,7 @@ for s in SONGS:
                   'lanes', lanes, 'last', round(arr[-1][0] / 1000, 1))
         bpm = an['bpm']
     else:
-        meta, notes = load_notes(s['mid'])
+        meta, notes = load_notes(s['mid'], s)
         notes = dedupe(notes)
         charts = {}
         for diff in ('easy', 'normal', 'hard'):

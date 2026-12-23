@@ -258,21 +258,21 @@
   "gscale": 1.0,
   "goff": 0.0,
   "points": [],
-  "source": "audio"
+  "source": "audio",
+  "engine": "audio2"
  },
  "badapple_orig": {
   "duration": 315.22,
-  "gscale": 1.0,
-  "goff": -0.032,
+  "gscale": 1.21,
+  "goff": 0.0,
   "points": [],
-  "source": "audio",
-  "sensitivity": 1.1
+  "source": "midi"
  },
  "leyixiaolao": {
   "duration": 162.56,
   "gscale": 1.0,
-  "goff": -0.03,
+  "goff": 0.75,
   "points": [],
-  "source": "audio"
+  "source": "midi"
  }
 }

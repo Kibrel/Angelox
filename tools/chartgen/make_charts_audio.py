@@ -6,7 +6,7 @@
 # a hit that fires both halves of the spectrum becomes an outer double note,
 # everything else is placed on one of four columns by how bright the hit is, and
 # holds are the hits that then sit alone in their lane for a while.
-import os, subprocess, tempfile, wave
+import os, subprocess, tempfile, wave, random
 import numpy as np
 
 SR = 22050
@@ -112,8 +112,16 @@ def chart(a, cfg, dur, hold_thresh, hold_share, seed=0):
     cuts = ([float(np.percentile(vals, 25)), float(np.percentile(vals, 50)),
              float(np.percentile(vals, 75))] if len(vals) else [0.0, 0.0, 0.0])
 
+    # brightness quartile no longer pins to a fixed column: shuffle the
+    # quartile -> lane mapping with the song seed so dark/bright hits spread
+    # across the four tracks instead of segregating left/right.
+    prng = random.Random(seed)
+    perm = list(range(LANES))
+    prng.shuffle(perm)
+
     def lane_of(v):
-        return int(min(LANES - 1, sum(1 for c in cuts if v >= c)))
+        q = int(min(LANES - 1, sum(1 for c in cuts if v >= c)))
+        return perm[q]
 
     ev, last_at = [], -1e9
     chord_flip, last_chord_at = 0, -1e9
@@ -146,7 +154,9 @@ def chart(a, cfg, dur, hold_thresh, hold_share, seed=0):
             if at < lane_free[lane] or at < lane_free[3 - lane]:
                 e = dict(e, chord=False)          # 对方手也忙：收成单音
         if at < lane_free[lane]:
-            order = sorted(range(LANES), key=lambda l: (abs(l - lane), l))
+            rest = [l for l in range(LANES) if l != lane]
+            prng.shuffle(rest)
+            order = [lane] + rest
             if run >= 2 and last_lane >= 0:
                 order = [l for l in order if l != last_lane] + [last_lane]
             alt = next((l for l in order if at >= lane_free[l]), None)

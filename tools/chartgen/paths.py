@@ -20,7 +20,6 @@ SONGS = {
     'badapple': dict(mid=os.path.join(MIDI, 'badapple.mid'), mp3=os.path.join(AUDIO, 'badapple.mp3')),
     'bones': dict(mid=os.path.join(MIDI, 'bones.mid'), mp3=os.path.join(AUDIO, 'bones.mp3')),
     'huangtangyao': dict(mid=os.path.join(MIDI, 'huangtangyao.mid'), mp3=os.path.join(AUDIO, 'huangtangyao.mp3')),
-    # no MIDI for this one: the chart is read straight off the recording
-    'badapple_orig': dict(mid=None, mp3=os.path.join(AUDIO, 'badapple_orig.mp3')),
-    'leyixiaolao': dict(mid=None, mp3=os.path.join(AUDIO, 'leyixiaolao.mp3')),
+    'badapple_orig': dict(mid=os.path.join(MIDI, 'badapple_orig.mid'), mp3=os.path.join(AUDIO, 'badapple_orig.mp3')),
+    'leyixiaolao': dict(mid=os.path.join(MIDI, 'leyixiaolao.mid'), mp3=os.path.join(AUDIO, 'leyixiaolao.mp3')),
 }
